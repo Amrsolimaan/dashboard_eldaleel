@@ -46,16 +46,13 @@ class RevocationSettingsResult {
 /// data model is referenced here — callers pass the current values and
 /// receive a plain result back.
 ///
-/// Surfaces an explicit warning when `LOCK_CURRENT_STATE` is selected: read
-/// directly from `licensing_cubit.dart`'s own two REVOKED-handling switch
-/// statements (both the legacy `/check` and the ONLINE `device-check`
-/// branches) — only `SHOW_ACTIVATION` and `FORCE_CLOSE` are handled as
-/// distinct cases; `LOCK_CURRENT_STATE` currently falls through to the
-/// same `default` behaviour as `SHOW_ACTIVATION` (shows the activation
-/// screen), even though `0009_revocation_modes.sql`'s own column comment
-/// documents a different intended behaviour (read-only access). This is a
-/// real, pre-existing POS-client gap this Dashboard-side phase does not
-/// fix (out of scope — POS-repo Dart work) but must not hide from Amr.
+/// Explains the `LOCK_CURRENT_STATE` read-only revocation behavior when
+/// selected: the POS client handles `LOCK_CURRENT_STATE` in both Legacy
+/// `/check` and ONLINE `device-check` by emitting `LicensingLockedReadOnly`
+/// with `EntitlementKeys.pos` excluded while preserving other locally cached
+/// entitlements for display. Older client versions that do not support this
+/// mode may behave differently, and a disconnected device receives the decision
+/// only on its next check.
 Future<RevocationSettingsResult?> showRevocationSettingsDialog(
   BuildContext context, {
   required String title,
@@ -132,9 +129,11 @@ Future<RevocationSettingsResult?> showRevocationSettingsDialog(
                       border: Border.all(color: Colors.amber.shade300),
                     ),
                     child: Text(
-                      'تنبيه: هذا الوضع غير مُطبَّق بالكامل في نسخة التطبيق '
-                      'الحالية — سيظهر للعميل حالياً نفس سلوك "إظهار شاشة '
-                      'التفعيل" وليس قفلاً بوضع القراءة فقط.',
+                      'قفل الوضع الحالي (قراءة فقط): عند وصول قرار الإلغاء '
+                      'إلى إصدار يدعم هذا الوضع، يتم منع الوصول إلى نقطة البيع، '
+                      'مع إبقاء الأقسام الأخرى المتاحة وفق الصلاحيات المحفوظة '
+                      'على الجهاز قابلة للعرض. قد يختلف السلوك في الإصدارات '
+                      'القديمة التي لا تدعم هذا الوضع.',
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.amber.shade900,
