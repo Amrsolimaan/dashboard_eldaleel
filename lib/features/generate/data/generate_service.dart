@@ -1,12 +1,64 @@
 import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/entitlement_keys.dart';
 import '../../../core/services/admin_gateway_service.dart';
+import '../../licenses/data/licenses_service.dart';
+
+/// Returns `true` strictly when [rawPermissions] + [permissionsVersion]
+/// confirm an explicit stored entitlement block matching [expectedKeys] at the
+/// current [entitlementSchemaVersion] with `permissions_version >= 1`.
+///
+/// Rejects `null`, non-Map values, mismatched `schema_version`, non-string
+/// elements, mismatched `version` (when present), and any missing/extra key.
+bool matchesExpectedPermissionsBlock({
+  required Object? rawPermissions,
+  required int? permissionsVersion,
+  required List<String> expectedKeys,
+}) {
+  if (permissionsVersion == null || permissionsVersion < 1) {
+    return false;
+  }
+  if (rawPermissions is! Map) {
+    return false;
+  }
+  final rawSchema = rawPermissions['schema_version'];
+  if (rawSchema is! int || rawSchema != entitlementSchemaVersion) {
+    return false;
+  }
+  if (rawPermissions.containsKey('version') &&
+      rawPermissions['version'] != null) {
+    final rawBlockVersion = rawPermissions['version'];
+    if (rawBlockVersion is! int || rawBlockVersion != permissionsVersion) {
+      return false;
+    }
+  }
+  final rawGranted = rawPermissions['granted_keys'];
+  if (rawGranted is! List || !rawGranted.every((k) => k is String)) {
+    return false;
+  }
+  final actualSorted = dedupeAndSortEntitlementKeys(rawGranted.cast<String>());
+  final expectedSorted = dedupeAndSortEntitlementKeys(expectedKeys);
+  if (actualSorted.length != expectedSorted.length) {
+    return false;
+  }
+  for (var i = 0; i < actualSorted.length; i++) {
+    if (actualSorted[i] != expectedSorted[i]) {
+      return false;
+    }
+  }
+  return true;
+}
 
 class GenerateKeyResult {
   final bool success;
   final String? key;
   final DateTime? expiresAt;
   final String? licenseId;
+  final Map<String, dynamic>? permissions;
+
+  /// Raw `permissions` field preserved verbatim from `generate_key` so
+  /// fail-closed validation rejects corrupt non-Map payloads.
+  final Object? rawPermissions;
+  final int? permissionsVersion;
   final String? error;
 
   /// Non-blocking `warnings` codes the server returns for a replacement
@@ -18,6 +70,9 @@ class GenerateKeyResult {
     this.key,
     this.expiresAt,
     this.licenseId,
+    this.permissions,
+    this.rawPermissions,
+    this.permissionsVersion,
     this.error,
     this.warnings = const [],
   });
@@ -26,6 +81,9 @@ class GenerateKeyResult {
     String key,
     DateTime? expiresAt, {
     String? licenseId,
+    Map<String, dynamic>? permissions,
+    Object? rawPermissions,
+    int? permissionsVersion,
     List<String> warnings = const [],
   }) {
     return GenerateKeyResult._(
@@ -33,6 +91,9 @@ class GenerateKeyResult {
       key: key,
       expiresAt: expiresAt,
       licenseId: licenseId,
+      permissions: permissions,
+      rawPermissions: rawPermissions ?? permissions,
+      permissionsVersion: permissionsVersion,
       warnings: warnings,
     );
   }
@@ -79,12 +140,25 @@ class GenerateService {
         ApiConstants.generateKeyUrl,
         payload,
       );
+      final rawPermissions = data['permissions'];
+      final permissionsMap = rawPermissions is Map
+          ? Map<String, dynamic>.from(rawPermissions)
+          : null;
+      final rawVersion = data['permissions_version'];
+      final permissionsVersion = rawVersion is int
+          ? rawVersion
+          : (rawVersion is num && rawVersion == rawVersion.toInt()
+              ? rawVersion.toInt()
+              : null);
       return GenerateKeyResult.success(
         data['key'] as String,
         data['expires_at'] != null
             ? DateTime.parse(data['expires_at'] as String)
             : null,
         licenseId: data['license_id'] as String?,
+        permissions: permissionsMap,
+        rawPermissions: rawPermissions,
+        permissionsVersion: permissionsVersion,
         warnings: (data['warnings'] as List?)?.whereType<String>().toList() ??
             const [],
       );
@@ -97,5 +171,82 @@ class GenerateService {
     } catch (_) {
       return GenerateKeyResult.error('CONNECTION_ERROR');
     }
+  }
+
+  /// Compatibility fallback for D-G3-R1B when `generate_key` did not confirm
+  /// the atomic entitlement block directly.
+  ///
+  /// Calls `licenses.ensurePermissionsStored` and then strictly verifies the
+  /// final stored block matches [expectedKeys] at [entitlementSchemaVersion]
+  /// with `permissions_version >= 1` — either from the gateway response (if it
+  /// includes `permissions`) or by re-reading the license row via
+  /// [LicensesService.getLicenses]. Never trusts HTTP 200 or `stored == true`
+  /// alone.
+  Future<bool> ensureAndVerifyPermissionsStored({
+    required String licenseId,
+    required List<String> expectedKeys,
+  }) async {
+    final normalizedExpected = dedupeAndSortEntitlementKeys(expectedKeys);
+    final Map<String, dynamic> response;
+    try {
+      response = await AdminGatewayService.instance.call(
+        'licenses.ensurePermissionsStored',
+        {
+          'licenseId': licenseId,
+          'grantedKeys': normalizedExpected,
+          'schemaVersion': entitlementSchemaVersion,
+        },
+      );
+    } on SchemaDowngradeRejectedException {
+      rethrow;
+    } on AdminGatewayException catch (e) {
+      if (e.message == schemaDowngradeErrorCode ||
+          e.body?['error_code'] == schemaDowngradeErrorCode) {
+        throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+      }
+      if (e.message == 'PERMISSIONS_CONFLICT') {
+        throw const PermissionsConcurrencyException(
+          'Permissions for this license were modified concurrently; '
+          'the entitlement update was not applied. Please retry.',
+        );
+      }
+      rethrow;
+    }
+
+    final data = response['data'];
+    if (data is Map) {
+      if (data.containsKey('stored') && data['stored'] != true) {
+        return false;
+      }
+      if (data.containsKey('permissions')) {
+        final rawVersion =
+            data['permissionsVersion'] ?? data['permissions_version'];
+        final version = rawVersion is int
+            ? rawVersion
+            : (rawVersion is num && rawVersion == rawVersion.toInt()
+                ? rawVersion.toInt()
+                : null);
+        return matchesExpectedPermissionsBlock(
+          rawPermissions: data['permissions'],
+          permissionsVersion: version,
+          expectedKeys: normalizedExpected,
+        );
+      }
+    }
+
+    // Gateway did not return the stored `permissions` block (e.g. current
+    // admin-gateway shape `{ stored, changed, permissionsVersion }`) — re-read
+    // the row to verify what is actually persisted.
+    final licenses = await LicensesService.instance.getLicenses();
+    for (final license in licenses) {
+      if (license.id == licenseId) {
+        return matchesExpectedPermissionsBlock(
+          rawPermissions: license.rawPermissionsBlock,
+          permissionsVersion: license.permissionsVersion,
+          expectedKeys: normalizedExpected,
+        );
+      }
+    }
+    return false;
   }
 }

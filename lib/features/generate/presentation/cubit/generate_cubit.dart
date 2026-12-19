@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/constants/entitlement_keys.dart';
 import '../../../licenses/data/licenses_service.dart';
 import '../../data/generate_service.dart';
 import 'generate_state.dart';
@@ -17,46 +18,96 @@ class GenerateCubit extends Cubit<GenerateState> {
   }) async {
     emit(const GenerateLoading());
 
+    final expectedKeys = grantedKeys != null
+        ? dedupeAndSortEntitlementKeys(grantedKeys)
+        : null;
+
     final result = await GenerateService.instance.generateKey(
       customerName: customerName,
       customerEmail: customerEmail,
       customerPhone: customerPhone,
       expiresDays: expiresDays,
-      grantedKeys: grantedKeys,
+      grantedKeys: expectedKeys,
       replacesLicenseId: replacesLicenseId,
     );
 
     if (result.success) {
-      String? permissionsWarning;
-      if (grantedKeys != null) {
-        final licenseId = result.licenseId;
-        if (licenseId == null) {
-          permissionsWarning =
-              'تم توليد المفتاح، لكن السيرفر لم يُرجع معرف الترخيص ولم تُحفظ '
-              'الصلاحيات. قد يعمل الترخيص كترخيص قديم بصلاحيات كاملة حتى يتم '
-              'تحديث السيرفر لدعم الصلاحيات.';
-        } else {
-          try {
-            await LicensesService.instance.ensurePermissionsStored(
-              licenseId: licenseId,
-              grantedKeys: grantedKeys,
+      final rawLicenseId = result.licenseId?.trim();
+      final licenseId =
+          (rawLicenseId != null && rawLicenseId.isNotEmpty) ? rawLicenseId : null;
+
+      if (expectedKeys != null) {
+        // 1) Atomic direct confirmation: generate_key returned a non-empty
+        //    license_id plus a permissions block & version >= 1 matching the
+        //    exact requested selection at schema 3.
+        final atomicallyConfirmed = licenseId != null &&
+            matchesExpectedPermissionsBlock(
+              rawPermissions: result.rawPermissions,
+              permissionsVersion: result.permissionsVersion,
+              expectedKeys: expectedKeys,
             );
+
+        if (!atomicallyConfirmed) {
+          // 2) Compatibility fallback — FAIL-CLOSED if license_id is absent,
+          //    ensurePermissionsStored fails, or the final persisted block does
+          //    not strictly match what the admin selected. Never emits
+          //    GenerateSuccess, never exposes the key, and never auto-retries
+          //    key issuance.
+          if (licenseId == null) {
+            emit(
+              const GenerateError(
+                'تم رفض عرض المفتاح: تعذر تأكيد حفظ الصلاحيات لأن السيرفر لم '
+                'يُرجع معرّف الترخيص. لم يُعد إصدار مفتاح جديد — راجع السيرفر '
+                'وتبويب العملاء قبل المحاولة مجدداً.',
+              ),
+            );
+            return;
+          }
+
+          try {
+            final verified =
+                await GenerateService.instance.ensureAndVerifyPermissionsStored(
+              licenseId: licenseId,
+              expectedKeys: expectedKeys,
+            );
+            if (!verified) {
+              emit(
+                GenerateError(
+                  'تم رفض عرض المفتاح: الصلاحيات المحفوظة للترخيص ($licenseId) '
+                  'لا تطابق الصلاحيات المطلوبة. لم يُعد إصدار مفتاح جديد — راجع '
+                  'الترخيص في تبويب العملاء.',
+                ),
+              );
+              return;
+            }
+          } on SchemaDowngradeRejectedException catch (e) {
+            emit(
+              GenerateError(
+                '${e.messageAr} (معرّف الترخيص للمراجعة: $licenseId — '
+                'لم يُعرض المفتاح).',
+              ),
+            );
+            return;
           } catch (_) {
-            permissionsWarning =
-                'تم توليد المفتاح، لكن تعذر حفظ الصلاحيات الآن. قد يعمل '
-                'الترخيص بصلاحيات كاملة حتى تُحفظ. يمكنك تعديلها من تبويب '
-                'العملاء.';
+            emit(
+              GenerateError(
+                'تم رفض عرض المفتاح: تعذر تأكيد حفظ الصلاحيات للترخيص '
+                '($licenseId). لم يُعد إصدار مفتاح جديد — راجع الترخيص في '
+                'تبويب العملاء.',
+              ),
+            );
+            return;
           }
         }
       }
+
       emit(
         GenerateSuccess(
           key: result.key!,
           expiresAt: result.expiresAt,
           customerName: customerName,
           customerPhone: customerPhone,
-          licenseId: result.licenseId,
-          permissionsWarning: permissionsWarning,
+          licenseId: licenseId ?? result.licenseId,
           replacementWarning: result.warnings.isEmpty
               ? null
               : replacementWarningMessage(result.warnings),
@@ -89,6 +140,12 @@ class GenerateCubit extends Cubit<GenerateState> {
         return 'انتهت الجلسة — سجّل الدخول مجدداً';
       case 'FORBIDDEN':
         return 'حسابك غير مُفعَّل كمسؤول منصة';
+      case 'INVALID_ENTITLEMENT_KEYS':
+        return 'توجد صلاحيات غير معروفة — لم يُنشأ المفتاح';
+      case 'INVALID_SCHEMA_VERSION':
+      case 'INVALID_GRANTED_KEYS':
+      case 'INVALID_PERMISSIONS':
+        return 'صيغة الصلاحيات المرسلة غير صالحة — لم يُنشأ المفتاح';
       default:
         return 'حدث خطأ — حاول مرة أخرى';
     }
