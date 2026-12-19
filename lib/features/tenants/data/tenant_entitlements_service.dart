@@ -66,7 +66,14 @@ class TenantEntitlementsService {
               'schemaVersion': entitlementSchemaVersion,
             });
         return (response['entitlements_version'] as num).toInt();
+      } on SchemaDowngradeRejectedException {
+        // Never retry a schema downgrade rejection inside the CAS loop.
+        rethrow;
       } on AdminGatewayException catch (e) {
+        if (e.message == schemaDowngradeErrorCode ||
+            e.body?['error_code'] == schemaDowngradeErrorCode) {
+          throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+        }
         if (e.message != 'VERSION_CONFLICT') rethrow;
         final currentVersion = (e.body?['current_version'] as num?)?.toInt();
         if (currentVersion == null) {

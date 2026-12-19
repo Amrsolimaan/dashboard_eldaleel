@@ -12,14 +12,17 @@ import '../../../../core/constants/entitlement_keys.dart';
 class EntitlementPicker extends StatelessWidget {
   final Set<String> selectedKeys;
   final ValueChanged<Set<String>> onChanged;
+  final bool enabled;
 
   const EntitlementPicker({
     super.key,
     required this.selectedKeys,
     required this.onChanged,
+    this.enabled = true,
   });
 
   void _toggle(String key) {
+    if (!enabled) return;
     final next = Set<String>.from(selectedKeys);
     if (!next.add(key)) next.remove(key);
     onChanged(next);
@@ -46,7 +49,8 @@ class EntitlementPicker extends StatelessWidget {
               ),
             ),
             TextButton.icon(
-              onPressed: selectedKeys.length == allEntitlementKeys.length
+              onPressed: !enabled ||
+                      selectedKeys.length == allEntitlementKeys.length
                   ? null
                   : () => onChanged(allEntitlementKeys.toSet()),
               icon: const Icon(Icons.select_all_rounded, size: 16),
@@ -57,7 +61,7 @@ class EntitlementPicker extends StatelessWidget {
               ),
             ),
             TextButton.icon(
-              onPressed: selectedKeys.isEmpty
+              onPressed: !enabled || selectedKeys.isEmpty
                   ? null
                   : () => onChanged(<String>{}),
               icon: const Icon(Icons.deselect_rounded, size: 16),
@@ -84,24 +88,28 @@ class EntitlementPicker extends StatelessWidget {
           keys: mainEntitlementKeys,
           selectedKeys: selectedKeys,
           onToggle: _toggle,
+          enabled: enabled,
         ),
         _GroupSection(
           title: 'الإعدادات — تبويبات فرعية',
           keys: settingsEntitlementKeys,
           selectedKeys: selectedKeys,
           onToggle: _toggle,
+          enabled: enabled,
         ),
         _GroupSection(
           title: 'التقارير — تبويبات فرعية',
           keys: reportsEntitlementKeys,
           selectedKeys: selectedKeys,
           onToggle: _toggle,
+          enabled: enabled,
         ),
         _GroupSection(
           title: 'مزايا إضافية — مفعّلة افتراضيًا',
           keys: featureEntitlementKeys,
           selectedKeys: selectedKeys,
           onToggle: _toggle,
+          enabled: enabled,
         ),
       ],
     );
@@ -113,13 +121,28 @@ class _GroupSection extends StatelessWidget {
   final List<String> keys;
   final Set<String> selectedKeys;
   final void Function(String key) onToggle;
+  final bool enabled;
 
   const _GroupSection({
     required this.title,
     required this.keys,
     required this.selectedKeys,
     required this.onToggle,
+    required this.enabled,
   });
+
+  String? _tooltipFor(String key) {
+    switch (key) {
+      case 'inventory':
+        return entitlementKeyDescriptionInventory;
+      case kdsEntitlementKey:
+        return entitlementKeyDescriptionKds;
+      case attendanceEntitlementKey:
+        return entitlementKeyDescriptionAttendance;
+      default:
+        return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,15 +167,13 @@ class _GroupSection extends StatelessWidget {
             runSpacing: 6,
             children: [
               for (final key in keys)
-                if (key == 'inventory' || key == kdsEntitlementKey)
+                if (_tooltipFor(key) case final tooltip?)
                   Tooltip(
-                    message: key == kdsEntitlementKey
-                        ? entitlementKeyDescriptionKds
-                        : entitlementKeyDescriptionInventory,
+                    message: tooltip,
                     child: FilterChip(
                       label: Text(entitlementKeyLabel(key)),
                       selected: selectedKeys.contains(key),
-                      onSelected: (_) => onToggle(key),
+                      onSelected: enabled ? (_) => onToggle(key) : null,
                       selectedColor: primary.withValues(alpha: 0.15),
                       checkmarkColor: primary,
                       labelStyle: TextStyle(
@@ -168,7 +189,7 @@ class _GroupSection extends StatelessWidget {
                   FilterChip(
                     label: Text(entitlementKeyLabel(key)),
                     selected: selectedKeys.contains(key),
-                    onSelected: (_) => onToggle(key),
+                    onSelected: enabled ? (_) => onToggle(key) : null,
                     selectedColor: primary.withValues(alpha: 0.15),
                     checkmarkColor: primary,
                     labelStyle: TextStyle(

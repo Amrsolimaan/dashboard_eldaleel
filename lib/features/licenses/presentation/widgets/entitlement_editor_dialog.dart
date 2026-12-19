@@ -46,11 +46,17 @@ class EntitlementEditorDialog extends StatefulWidget {
   /// The row's currently granted keys (empty if [currentVersion] `<= 0`).
   final List<String> currentGrantedKeys;
 
+  /// Optional strict 5-state classification from `LicenseModel` /
+  /// `TenantModel`. When provided, drives pre-fill, banners, schema
+  /// transition display, and fail-closed locking for malformed explicit blocks.
+  final StoredEntitlementClassification? classification;
+
   const EntitlementEditorDialog({
     super.key,
     required this.kind,
     required this.currentVersion,
     required this.currentGrantedKeys,
+    this.classification,
   });
 
   @override
@@ -59,23 +65,154 @@ class EntitlementEditorDialog extends StatefulWidget {
 }
 
 class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
+  late final StoredEntitlementClassification _classification;
   late Set<String> _selected;
 
-  bool get _isOpenByDefault => widget.currentVersion <= 0;
   bool get _isTenant => widget.kind == EntitlementEditorKind.tenant;
+
+  bool get _canSave {
+    if (_classification.isMalformed) return false;
+    return findInvalidEntitlementKeys(_selected).isEmpty;
+  }
 
   @override
   void initState() {
     super.initState();
-    _selected = _isOpenByDefault
-        ? allEntitlementKeys.toSet()
-        : widget.currentGrantedKeys.toSet();
+    _classification = widget.classification ??
+        (widget.currentVersion <= 0
+            ? classifyStoredEntitlementBlock(null, widget.currentVersion)
+            : classifyStoredEntitlementBlock(
+                {
+                  'schema_version': entitlementSchemaVersion,
+                  'granted_keys': widget.currentGrantedKeys,
+                },
+                widget.currentVersion,
+              ));
+
+    switch (_classification.kind) {
+      case StoredEntitlementBlockKind.eligibleLegacyMissingBlock:
+        _selected = allEntitlementKeys.toSet();
+      case StoredEntitlementBlockKind.malformedExplicitBlock:
+        // Fail-closed: NEVER prefill FullGrant on a malformed block.
+        _selected = <String>{};
+      case StoredEntitlementBlockKind.validExplicitEmptyBlock:
+        _selected = <String>{};
+      case StoredEntitlementBlockKind.validLegacySchemaBlock:
+      case StoredEntitlementBlockKind.validCurrentSchemaBlock:
+        _selected = _classification.effectiveKeys.toSet();
+    }
+  }
+
+  Widget _buildClassificationBanner() {
+    switch (_classification.kind) {
+      case StoredEntitlementBlockKind.eligibleLegacyMissingBlock:
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.red.shade300),
+          ),
+          child: Text(
+            _isTenant
+                ? 'هذا المستأجر بدون صلاحيات صريحة بعد — ترخيص قديم مفتوح بالكامل. '
+                    'أول حفظ هنا يثبّت schema $entitlementSchemaVersion ويقفل أي ميزة غير محددة.'
+                : 'ترخيص قديم مفتوح بالكامل. أول حفظ هنا يثبّت '
+                    'schema $entitlementSchemaVersion ويقفل أي ميزة غير محددة.',
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.red,
+              height: 1.4,
+            ),
+          ),
+        );
+      case StoredEntitlementBlockKind.malformedExplicitBlock:
+        final reason = _classification.reason ?? 'UNKNOWN';
+        final invalid = _classification.invalidKeys;
+        final invalidLine = invalid.isNotEmpty
+            ? '\nمفاتيح غير معروفة: ${invalid.join('، ')}'
+            : '';
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.red.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.red.shade400),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline, size: 16, color: Colors.red.shade800),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'تعذر قراءة كتلة الصلاحيات المخزّنة (بيانات غير صالحة: $reason). '
+                  'تم تعطيل التحرير والحفظ حمايةً للبيانات — لن يتم فتح الصلاحيات افتراضياً.$invalidLine',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.red.shade900,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      case StoredEntitlementBlockKind.validLegacySchemaBlock:
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.amber.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.amber.shade400),
+          ),
+          child: Text(
+            'سيتم تثبيت schema $entitlementSchemaVersion عند الحفظ؛ '
+            'المفاتيح الجديدة تظهر محددة لأنها مفتوحة افتراضيًا '
+            '(الإصدار المخزّن حالياً: schema ${_classification.storedSchemaVersion}).',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.amber.shade900,
+              height: 1.4,
+            ),
+          ),
+        );
+      case StoredEntitlementBlockKind.validExplicitEmptyBlock:
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.orange.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.orange.shade300),
+          ),
+          child: Text(
+            'رفض كامل — لن يُفتح أي مفتاح لهذا الصف (granted_keys فارغة صراحةً).',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.orange.shade900,
+              height: 1.4,
+            ),
+          ),
+        );
+      case StoredEntitlementBlockKind.validCurrentSchemaBlock:
+        return const SizedBox.shrink();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final accent = _isTenant ? Colors.indigo : Theme.of(context).colorScheme.primary;
+    final accent =
+        _isTenant ? Colors.indigo : Theme.of(context).colorScheme.primary;
     final nextVersion = computeNextPermissionsVersion(widget.currentVersion);
+    final unknownSelected = findInvalidEntitlementKeys(_selected);
+    final banner = _buildClassificationBanner();
 
     return AlertDialog(
       title: Row(
@@ -128,37 +265,20 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
               ),
               const SizedBox(height: 12),
             ],
-            if (_isOpenByDefault) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade300),
-                ),
-                child: Text(
-                  _isTenant
-                      ? 'هذا المستأجر بدون صلاحيات صريحة بعد (مفتوح بالكامل). '
-                          'أول حفظ هنا يجعل الصلاحيات صريحة ويقفل أي ميزة غير محددة بعد الآن.'
-                      : 'هذا ترخيص قديم بصلاحيات كاملة. أول حفظ هنا يجعل الصلاحيات '
-                          'صريحة ويقفل أي ميزة غير محددة بعد الآن.',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.red,
-                    height: 1.4,
-                  ),
-                ),
-              ),
+            if (banner is! SizedBox) ...[
+              banner,
               const SizedBox(height: 12),
             ],
             Text(
-              'النسخة الحالية: ${widget.currentVersion}'
-              ' ← ستُكتب: $nextVersion',
+              _classification.isMalformed
+                  ? 'schema: غير صالحة • version: ${widget.currentVersion}'
+                  : 'schema: ${_classification.storedSchemaVersion} → '
+                        '$entitlementSchemaVersion  •  '
+                        'version: ${widget.currentVersion} → $nextVersion',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: accent,
+                color: _classification.isMalformed ? Colors.red : accent,
               ),
             ),
             const SizedBox(height: 12),
@@ -191,9 +311,17 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
                 ],
               ),
             ),
+            if (unknownSelected.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'لا يمكن الحفظ لوجود مفاتيح غير معروفة: ${unknownSelected.join('، ')}',
+                style: const TextStyle(fontSize: 11, color: Colors.red),
+              ),
+            ],
             const SizedBox(height: 8),
             EntitlementPicker(
               selectedKeys: _selected,
+              enabled: !_classification.isMalformed,
               onChanged: (keys) => setState(() => _selected = keys),
             ),
             const SizedBox(height: 12),
@@ -217,7 +345,7 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
           style: _isTenant
               ? ElevatedButton.styleFrom(backgroundColor: Colors.indigo)
               : null,
-          onPressed: () => Navigator.pop(context, _selected),
+          onPressed: _canSave ? () => Navigator.pop(context, _selected) : null,
           child: const Text('حفظ'),
         ),
       ],

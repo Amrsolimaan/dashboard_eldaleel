@@ -3,13 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('catalog integrity', () {
-    test('schema version is 2 (kds added, plan_kds.md KDS-3)', () {
-      expect(entitlementSchemaVersion, 2);
+    test('schema version is 3 (employees.attendance added, D-P3)', () {
+      expect(entitlementSchemaVersion, 3);
     });
 
-    test('catalog has exactly 23 unique keys', () {
-      expect(allEntitlementKeys.length, 23);
+    test('catalog has exactly 24 unique keys with employees.attendance after kds', () {
+      expect(allEntitlementKeys.length, 24);
       expect({...allEntitlementKeys}.length, allEntitlementKeys.length);
+      final kdsIdx = allEntitlementKeys.indexOf(kdsEntitlementKey);
+      expect(allEntitlementKeys[kdsIdx + 1], attendanceEntitlementKey);
     });
 
     test('groups partition the catalog without overlaps', () {
@@ -111,13 +113,17 @@ void main() {
   });
 
   group('isLegacyPermissions', () {
-    test('true for version 0 or null permissions', () {
+    test('true strictly for eligible legacy rows (version 0, null or valid block)', () {
       expect(isLegacyPermissions(null, 0), isTrue);
-      expect(isLegacyPermissions(null, 1), isTrue);
-      expect(isLegacyPermissions({}, 0), isTrue);
+      expect(isLegacyPermissions({}, 0), isFalse); // malformed missing granted_keys
+      expect(
+        isLegacyPermissions({'schema_version': 1, 'granted_keys': ['pos']}, 0),
+        isTrue,
+      );
     });
 
-    test('false once explicit block exists at version >= 1', () {
+    test('false for version >= 1 including null or explicit block', () {
+      expect(isLegacyPermissions(null, 1), isFalse);
       expect(
         isLegacyPermissions({'version': 1, 'granted_keys': []}, 1),
         isFalse,

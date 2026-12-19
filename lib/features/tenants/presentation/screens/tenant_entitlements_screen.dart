@@ -123,6 +123,7 @@ class TenantEntitlementsScreen extends HookWidget {
           kind: EntitlementEditorKind.tenant,
           currentVersion: current.entitlementsVersion,
           currentGrantedKeys: current.grantedKeys,
+          classification: current.entitlementsClassification,
         ),
       );
       if (selected == null || !context.mounted) return;
@@ -148,6 +149,23 @@ class TenantEntitlementsScreen extends HookWidget {
             const SnackBar(
               content: Text('تم حفظ صلاحيات المستأجر بنجاح'),
               backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } on SchemaDowngradeRejectedException catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.messageAr),
+              backgroundColor: Colors.deepOrange,
+              duration: const Duration(seconds: 8),
+              action: SnackBarAction(
+                label: 'تحديث الصف',
+                textColor: Colors.white,
+                onPressed: () {
+                  load();
+                },
+              ),
             ),
           );
         }
@@ -425,12 +443,19 @@ class TenantEntitlementsScreen extends HookWidget {
                             ),
                           ),
                           Text(
-                            t.isOpenByDefault
-                                ? 'الحالة: مفتوح بالكامل (لا صلاحيات صريحة بعد)'
-                                : '${t.grantedKeys.length}/${allEntitlementKeys.length} صلاحية ممنوحة',
+                            t.isMalformedEntitlements
+                                ? 'الحالة: بيانات صلاحيات غير صالحة (${t.entitlementsClassification.reason ?? 'UNKNOWN'})'
+                                : t.isOpenByDefault
+                                    ? 'الحالة: مفتوح بالكامل (لا صلاحيات صريحة بعد)'
+                                    : '${t.grantedKeys.length}/${allEntitlementKeys.length} صلاحية ممنوحة (schema ${t.storedSchemaVersion})',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey.shade700,
+                              color: t.isMalformedEntitlements
+                                  ? Colors.red.shade700
+                                  : Colors.grey.shade700,
+                              fontWeight: t.isMalformedEntitlements
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
                             ),
                           ),
                           const SizedBox(height: 10),

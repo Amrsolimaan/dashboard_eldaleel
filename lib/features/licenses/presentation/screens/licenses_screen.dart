@@ -1897,12 +1897,14 @@ Future<void> _openEntitlementEditor(
       kind: EntitlementEditorKind.legacyLicense,
       currentVersion: license.permissionsVersion,
       currentGrantedKeys: license.grantedKeys,
+      classification: license.permissionsClassification,
     ),
   );
   if (result == null || !context.mounted) return;
 
+  final cubit = context.read<LicensesCubit>();
   try {
-    await context.read<LicensesCubit>().editPermissions(
+    await cubit.editPermissions(
       licenseId: license.id,
       grantedKeys: result.toList(),
     );
@@ -1911,6 +1913,23 @@ Future<void> _openEntitlementEditor(
         const SnackBar(
           content: Text('تم حفظ الصلاحيات بنجاح'),
           backgroundColor: Colors.green,
+        ),
+      );
+    }
+  } on SchemaDowngradeRejectedException catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.messageAr),
+          backgroundColor: Colors.deepOrange,
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: 'تحديث الصف',
+            textColor: Colors.white,
+            onPressed: () {
+              cubit.load();
+            },
+          ),
         ),
       );
     }
@@ -2229,6 +2248,7 @@ class _LicenseRow extends StatelessWidget {
   }
 
   String get _permissionsLabel {
+    if (license.isMalformedPermissions) return 'بيانات صلاحيات غير صالحة';
     if (license.isLegacyPermissions) return 'كامل الصلاحيات (قديم)';
     if (license.grantedKeys.length < allEntitlementKeys.length) {
       return 'صلاحيات محدودة';
@@ -2237,6 +2257,7 @@ class _LicenseRow extends StatelessWidget {
   }
 
   Color get _permissionsColor {
+    if (license.isMalformedPermissions) return Colors.red;
     if (license.isLegacyPermissions) return Colors.green;
     if (license.grantedKeys.length < allEntitlementKeys.length) {
       return Colors.amber.shade800;

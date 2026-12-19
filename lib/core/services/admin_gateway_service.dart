@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/api_constants.dart';
+import '../constants/entitlement_keys.dart';
 
 /// Thrown when `admin-gateway` rejects a call with 401 — no session at
 /// all, or the server itself rejected the token (expired/garbage/anon
@@ -79,6 +80,15 @@ class AdminGatewayService {
   /// a log tag — never sent to the server.
   static int _logSeq = 0;
 
+  /// Test-only HTTP hook so unit tests can assert exact outbound payloads and
+  /// simulate HTTP 409 responses (`SCHEMA_DOWNGRADE_REJECTED` / CAS conflicts)
+  /// without a live Supabase session.
+  @visibleForTesting
+  Future<http.Response> Function(
+    String url,
+    Map<String, dynamic> body,
+  )? httpPostOverrideForTest;
+
   SupabaseClient get _auth => Supabase.instance.client;
 
   /// Posts `{action, payload}` to `admin-gateway`. See [_post] for the
@@ -136,6 +146,12 @@ class AdminGatewayService {
       '$tag #$callId requestBody=${_truncate(jsonEncode(body), 2000)}',
     );
 
+    final override = httpPostOverrideForTest;
+    if (override != null) {
+      final response = await override(url, body);
+      return _decodeResponse(response, callId, tag, startedAt);
+    }
+
     // 1) A token that is GUARANTEED valid right now. `getSession()` (unlike
     //    the synchronous `currentSession`) refreshes an expired access
     //    token first, sharing one in-flight refresh with GoTrue's own
@@ -182,6 +198,15 @@ class AdminGatewayService {
       throw const AdminGatewayForbiddenException();
     }
 
+    return _decodeResponse(response, callId, tag, startedAt);
+  }
+
+  Map<String, dynamic> _decodeResponse(
+    http.Response response,
+    int callId,
+    String tag,
+    DateTime startedAt,
+  ) {
     Map<String, dynamic> decoded;
     try {
       decoded = jsonDecode(response.body) as Map<String, dynamic>;
@@ -201,6 +226,17 @@ class AdminGatewayService {
 
     if (response.statusCode != 200 || decoded['success'] != true) {
       final err = (decoded['error'] as String?) ?? 'SERVER_ERROR';
+      final errCode = decoded['error_code'] as String?;
+      if (response.statusCode == 409 &&
+          (err == schemaDowngradeErrorCode ||
+              errCode == schemaDowngradeErrorCode)) {
+        debugPrint(
+          '$tag #$callId ✖ 409 $schemaDowngradeErrorCode — '
+          'stored=${decoded['stored_schema_version']} '
+          'writer=${decoded['writer_schema_version']} (no auto-retry).',
+        );
+        throw SchemaDowngradeRejectedException.fromResponseBody(decoded);
+      }
       final extraKeys =
           decoded.keys.where((k) => k != 'success' && k != 'error').toList();
       debugPrint(

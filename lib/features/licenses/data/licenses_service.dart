@@ -116,7 +116,14 @@ class LicensesService {
         },
       );
       return ((response['data'] as Map)['permissionsVersion'] as num).toInt();
+    } on SchemaDowngradeRejectedException {
+      // Never auto-retry a schema downgrade rejection.
+      rethrow;
     } on AdminGatewayException catch (e) {
+      if (e.message == schemaDowngradeErrorCode ||
+          e.body?['error_code'] == schemaDowngradeErrorCode) {
+        throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+      }
       if (e.message == 'PERMISSIONS_CONFLICT') {
         throw const PermissionsConcurrencyException(
           'Permissions for this license were modified concurrently; '
@@ -158,7 +165,14 @@ class LicensesService {
         },
       );
       return true;
+    } on SchemaDowngradeRejectedException {
+      // Never auto-retry a schema downgrade rejection.
+      rethrow;
     } on AdminGatewayException catch (e) {
+      if (e.message == schemaDowngradeErrorCode ||
+          e.body?['error_code'] == schemaDowngradeErrorCode) {
+        throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+      }
       if (e.message == 'PERMISSIONS_CONFLICT') {
         throw const PermissionsConcurrencyException(
           'Permissions for this license were modified concurrently; '

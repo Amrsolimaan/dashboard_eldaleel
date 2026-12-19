@@ -16,6 +16,11 @@ class LicenseModel {
   final int activationAttempts;
   final DateTime createdAt;
   final Map<String, dynamic>? permissions;
+
+  /// Raw `permissions` JSON field preserved verbatim from the server response
+  /// (including non-Map corrupt values) so [classification] never silently
+  /// turns a malformed explicit block into a missing legacy row.
+  final Object? rawPermissionsBlock;
   final int permissionsVersion;
   final DateTime? permissionsUpdatedAt;
   final String? revocationMode;
@@ -41,15 +46,17 @@ class LicenseModel {
     required this.activationAttempts,
     required this.createdAt,
     this.permissions,
+    Object? rawPermissionsBlock,
     this.permissionsVersion = 0,
     this.permissionsUpdatedAt,
     this.revocationMode,
     this.revocationMessage,
     this.supportContact,
     this.replacesLicenseId,
-  });
+  }) : rawPermissionsBlock = rawPermissionsBlock ?? permissions;
 
   factory LicenseModel.fromJson(Map<String, dynamic> json) {
+    final rawPermissions = json['permissions'];
     return LicenseModel(
       id: json['id'] as String,
       keyHash: json['key_hash'] as String,
@@ -67,9 +74,10 @@ class LicenseModel {
       productVersion: json['product_version'] as String?,
       activationAttempts: (json['activation_attempts'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
-      permissions: json['permissions'] is Map
-          ? Map<String, dynamic>.from(json['permissions'] as Map)
+      permissions: rawPermissions is Map
+          ? Map<String, dynamic>.from(rawPermissions)
           : null,
+      rawPermissionsBlock: rawPermissions,
       permissionsVersion:
           (json['permissions_version'] as num?)?.toInt() ?? 0,
       permissionsUpdatedAt: json['permissions_updated_at'] != null
@@ -129,18 +137,26 @@ class LicenseModel {
     return expiresAt!.difference(DateTime.now()).inDays;
   }
 
-  /// The granted entitlement keys stored on this license row (unsorted as
-  /// stored); empty when the row carries no permissions block.
-  ///
-  /// Includes the open-by-default `kds` key for a block written before the
-  /// key existed (plan_kds.md DA-6 — see [effectiveGrantedKeys]).
-  List<String> get grantedKeys => effectiveGrantedKeys(permissions);
+  /// Strict 5-state structural classification of this row's permissions block.
+  StoredEntitlementClassification get permissionsClassification =>
+      classifyStoredEntitlementBlock(rawPermissionsBlock, permissionsVersion);
 
-  /// True when this row predates the permission system and is therefore
-  /// treated as "fully open" by the client.
+  /// The stored catalog `schema_version` (historical absence defaults to `1`).
+  int get storedSchemaVersion => permissionsClassification.storedSchemaVersion;
+
+  /// The effective granted entitlement keys (open-by-default rules applied
+  /// for valid legacy blocks; empty for explicit empty or malformed blocks).
+  List<String> get grantedKeys => permissionsClassification.effectiveKeys;
+
+  /// True strictly for an eligible legacy row (`version == 0` without a
+  /// corrupt explicit block). Never true for malformed explicit blocks.
   bool get isLegacyPermissions =>
-      permissionsVersion <= 0 || permissions == null;
+      permissionsClassification.isEligibleLegacyMissing;
 
-  /// True when this row carries an explicit entitlement block.
-  bool get hasExplicitPermissions => !isLegacyPermissions;
+  /// True when this row's stored block is corrupt / malformed (fail-closed).
+  bool get isMalformedPermissions => permissionsClassification.isMalformed;
+
+  /// True when this row carries an explicit valid entitlement block.
+  bool get hasExplicitPermissions =>
+      !isLegacyPermissions && !isMalformedPermissions;
 }

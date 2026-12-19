@@ -11,6 +11,11 @@ class TenantModel {
   final String name;
   final String status;
   final Map<String, dynamic>? entitlements;
+
+  /// Raw `entitlements` JSON field preserved verbatim from the server response
+  /// (including non-Map corrupt values) so [entitlementsClassification] never
+  /// silently turns a malformed explicit block into a missing legacy row.
+  final Object? rawEntitlementsBlock;
   final int entitlementsVersion;
   final DateTime? entitlementsUpdatedAt;
   final String? revocationMode;
@@ -31,6 +36,7 @@ class TenantModel {
     required this.name,
     required this.status,
     this.entitlements,
+    Object? rawEntitlementsBlock,
     this.entitlementsVersion = 0,
     this.entitlementsUpdatedAt,
     this.revocationMode,
@@ -40,16 +46,18 @@ class TenantModel {
     this.maxBranches = 1,
     this.maxKdsScreens,
     this.kdsScreensUsed,
-  });
+  }) : rawEntitlementsBlock = rawEntitlementsBlock ?? entitlements;
 
   factory TenantModel.fromJson(Map<String, dynamic> json) {
+    final rawEntitlements = json['entitlements'];
     return TenantModel(
       id: json['id'] as String,
       name: json['name'] as String? ?? '',
       status: json['status'] as String? ?? 'ACTIVE',
-      entitlements: json['entitlements'] is Map
-          ? Map<String, dynamic>.from(json['entitlements'] as Map)
+      entitlements: rawEntitlements is Map
+          ? Map<String, dynamic>.from(rawEntitlements)
           : null,
+      rawEntitlementsBlock: rawEntitlements,
       entitlementsVersion: (json['entitlements_version'] as num?)?.toInt() ?? 0,
       entitlementsUpdatedAt: json['entitlements_updated_at'] != null
           ? DateTime.parse(json['entitlements_updated_at'] as String)
@@ -64,12 +72,22 @@ class TenantModel {
     );
   }
 
-  /// Same rule as `LicenseModel.grantedKeys` / `isLegacyPermissions` —
-  /// `entitlement_keys.dart`'s free functions encode this identically.
-  ///
-  /// Includes the open-by-default `kds` key for a block written before the
-  /// key existed (plan_kds.md DA-6 — see [effectiveGrantedKeys]).
-  List<String> get grantedKeys => effectiveGrantedKeys(entitlements);
+  /// Strict 5-state structural classification of this tenant's entitlements block.
+  StoredEntitlementClassification get entitlementsClassification =>
+      classifyStoredEntitlementBlock(rawEntitlementsBlock, entitlementsVersion);
 
-  bool get isOpenByDefault => entitlementsVersion <= 0 || entitlements == null;
+  /// The stored catalog `schema_version` (historical absence defaults to `1`).
+  int get storedSchemaVersion => entitlementsClassification.storedSchemaVersion;
+
+  /// Effective granted keys (open-by-default rules applied for valid legacy
+  /// blocks; empty for explicit empty or malformed blocks).
+  List<String> get grantedKeys => entitlementsClassification.effectiveKeys;
+
+  /// True strictly for an eligible legacy row (`version == 0` without a
+  /// corrupt explicit block). Never true for malformed explicit blocks.
+  bool get isOpenByDefault =>
+      entitlementsClassification.isEligibleLegacyMissing;
+
+  /// True when this tenant's stored block is corrupt / malformed (fail-closed).
+  bool get isMalformedEntitlements => entitlementsClassification.isMalformed;
 }
