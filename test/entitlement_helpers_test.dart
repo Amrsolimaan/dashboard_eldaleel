@@ -3,12 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('catalog integrity', () {
-    test('schema version is 3 (employees.attendance added, D-P3)', () {
-      expect(entitlementSchemaVersion, 3);
+    test('schema version is 4 (S4 closed 38-key catalog)', () {
+      expect(entitlementSchemaVersion, 4);
     });
 
-    test('catalog has exactly 24 unique keys with employees.attendance after kds', () {
-      expect(allEntitlementKeys.length, 24);
+    test('catalog has exactly 38 unique keys with employees.attendance after kds', () {
+      expect(allEntitlementKeys.length, 38);
       expect({...allEntitlementKeys}.length, allEntitlementKeys.length);
       final kdsIdx = allEntitlementKeys.indexOf(kdsEntitlementKey);
       expect(allEntitlementKeys[kdsIdx + 1], attendanceEntitlementKey);

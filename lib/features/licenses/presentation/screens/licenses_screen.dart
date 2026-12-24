@@ -1945,6 +1945,17 @@ Future<void> _openEntitlementEditor(
         ),
       );
     }
+  } on AdminGatewayException catch (e) {
+    if (context.mounted) {
+      final formatted = formatEntitlementGatewayErrorAr(e.message, e.body);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(formatted ?? 'تعذر حفظ الصلاحيات (${e.message})'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

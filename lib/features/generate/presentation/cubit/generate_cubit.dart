@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/constants/entitlement_keys.dart';
+import '../../../../core/services/admin_gateway_service.dart';
 import '../../../licenses/data/licenses_service.dart';
 import '../../data/generate_service.dart';
 import 'generate_state.dart';
@@ -39,7 +40,7 @@ class GenerateCubit extends Cubit<GenerateState> {
       if (expectedKeys != null) {
         // 1) Atomic direct confirmation: generate_key returned a non-empty
         //    license_id plus a permissions block & version >= 1 matching the
-        //    exact requested selection at schema 3.
+        //    exact requested selection at schema 4.
         final atomicallyConfirmed = licenseId != null &&
             matchesExpectedPermissionsBlock(
               rawPermissions: result.rawPermissions,
@@ -88,6 +89,20 @@ class GenerateCubit extends Cubit<GenerateState> {
               ),
             );
             return;
+          } on AdminGatewayException catch (e) {
+            final formatted =
+                formatEntitlementGatewayErrorAr(e.message, e.body);
+            emit(
+              GenerateError(
+                formatted != null
+                    ? '$formatted (معرّف الترخيص للمراجعة: $licenseId — '
+                        'لم يُعرض المفتاح).'
+                    : 'تم رفض عرض المفتاح: تعذر تأكيد حفظ الصلاحيات للترخيص '
+                        '($licenseId). لم يُعد إصدار مفتاح جديد — راجع الترخيص '
+                        'في تبويب العملاء.',
+              ),
+            );
+            return;
           } catch (_) {
             emit(
               GenerateError(
@@ -114,13 +129,18 @@ class GenerateCubit extends Cubit<GenerateState> {
         ),
       );
     } else {
+      final entitlementError = formatEntitlementGatewayErrorAr(
+        result.error,
+        result.errorBody,
+      );
       emit(
         GenerateError(
-          (replacesLicenseId != null &&
-                  result.error != 'SESSION_EXPIRED' &&
-                  result.error != 'FORBIDDEN')
-              ? replacementErrorMessage(result.error)
-              : _errorMessage(result.error),
+          entitlementError ??
+              ((replacesLicenseId != null &&
+                      result.error != 'SESSION_EXPIRED' &&
+                      result.error != 'FORBIDDEN')
+                  ? replacementErrorMessage(result.error)
+                  : _errorMessage(result.error, result.errorBody)),
         ),
       );
     }
@@ -130,7 +150,9 @@ class GenerateCubit extends Cubit<GenerateState> {
     emit(const GenerateInitial());
   }
 
-  String _errorMessage(String? error) {
+  String _errorMessage(String? error, [Map<String, dynamic>? body]) {
+    final formatted = formatEntitlementGatewayErrorAr(error, body);
+    if (formatted != null) return formatted;
     switch (error) {
       case 'CONNECTION_ERROR':
         return 'تعذر الاتصال — تحقق من الإنترنت';
@@ -140,8 +162,6 @@ class GenerateCubit extends Cubit<GenerateState> {
         return 'انتهت الجلسة — سجّل الدخول مجدداً';
       case 'FORBIDDEN':
         return 'حسابك غير مُفعَّل كمسؤول منصة';
-      case 'INVALID_ENTITLEMENT_KEYS':
-        return 'توجد صلاحيات غير معروفة — لم يُنشأ المفتاح';
       case 'INVALID_SCHEMA_VERSION':
       case 'INVALID_GRANTED_KEYS':
       case 'INVALID_PERMISSIONS':

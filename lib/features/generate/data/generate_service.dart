@@ -61,6 +61,10 @@ class GenerateKeyResult {
   final int? permissionsVersion;
   final String? error;
 
+  /// Full decoded error body when the server rejected `generate_key` (e.g.
+  /// `400 UNSUPPORTED_KEYS_FOR_SCHEMA` or `409 CLIENT_COVERAGE_GATE_LOCKED`).
+  final Map<String, dynamic>? errorBody;
+
   /// Non-blocking `warnings` codes the server returns for a replacement
   /// request (e.g. `CUSTOMER_NAME_DIFFERS`); empty otherwise.
   final List<String> warnings;
@@ -74,6 +78,7 @@ class GenerateKeyResult {
     this.rawPermissions,
     this.permissionsVersion,
     this.error,
+    this.errorBody,
     this.warnings = const [],
   });
 
@@ -98,8 +103,15 @@ class GenerateKeyResult {
     );
   }
 
-  factory GenerateKeyResult.error(String? error) {
-    return GenerateKeyResult._(success: false, error: error);
+  factory GenerateKeyResult.error(
+    String? error, {
+    Map<String, dynamic>? errorBody,
+  }) {
+    return GenerateKeyResult._(
+      success: false,
+      error: error,
+      errorBody: errorBody,
+    );
   }
 }
 
@@ -167,7 +179,7 @@ class GenerateService {
     } on AdminGatewayForbiddenException {
       return GenerateKeyResult.error('FORBIDDEN');
     } on AdminGatewayException catch (e) {
-      return GenerateKeyResult.error(e.message);
+      return GenerateKeyResult.error(e.message, errorBody: e.body);
     } catch (_) {
       return GenerateKeyResult.error('CONNECTION_ERROR');
     }
@@ -203,6 +215,16 @@ class GenerateService {
       if (e.message == schemaDowngradeErrorCode ||
           e.body?['error_code'] == schemaDowngradeErrorCode) {
         throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+      }
+      // Fail-closed: preserve 400 validation errors and 409
+      // CLIENT_COVERAGE_GATE_LOCKED verbatim with zero retry.
+      if (e.message == invalidEntitlementKeysErrorCode ||
+          e.message == unsupportedKeysForSchemaErrorCode ||
+          e.message == clientCoverageGateLockedErrorCode ||
+          e.body?['error_code'] == invalidEntitlementKeysErrorCode ||
+          e.body?['error_code'] == unsupportedKeysForSchemaErrorCode ||
+          e.body?['error_code'] == clientCoverageGateLockedErrorCode) {
+        rethrow;
       }
       if (e.message == 'PERMISSIONS_CONFLICT') {
         throw const PermissionsConcurrencyException(

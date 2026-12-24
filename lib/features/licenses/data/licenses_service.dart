@@ -124,6 +124,16 @@ class LicensesService {
           e.body?['error_code'] == schemaDowngradeErrorCode) {
         throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
       }
+      // Fail-closed with ZERO retry on 400 (INVALID_ENTITLEMENT_KEYS /
+      // UNSUPPORTED_KEYS_FOR_SCHEMA) and 409 CLIENT_COVERAGE_GATE_LOCKED.
+      if (e.message == invalidEntitlementKeysErrorCode ||
+          e.message == unsupportedKeysForSchemaErrorCode ||
+          e.message == clientCoverageGateLockedErrorCode ||
+          e.body?['error_code'] == invalidEntitlementKeysErrorCode ||
+          e.body?['error_code'] == unsupportedKeysForSchemaErrorCode ||
+          e.body?['error_code'] == clientCoverageGateLockedErrorCode) {
+        rethrow;
+      }
       if (e.message == 'PERMISSIONS_CONFLICT') {
         throw const PermissionsConcurrencyException(
           'Permissions for this license were modified concurrently; '
@@ -172,6 +182,16 @@ class LicensesService {
       if (e.message == schemaDowngradeErrorCode ||
           e.body?['error_code'] == schemaDowngradeErrorCode) {
         throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+      }
+      // Fail-closed with ZERO retry on 400 (INVALID_ENTITLEMENT_KEYS /
+      // UNSUPPORTED_KEYS_FOR_SCHEMA) and 409 CLIENT_COVERAGE_GATE_LOCKED.
+      if (e.message == invalidEntitlementKeysErrorCode ||
+          e.message == unsupportedKeysForSchemaErrorCode ||
+          e.message == clientCoverageGateLockedErrorCode ||
+          e.body?['error_code'] == invalidEntitlementKeysErrorCode ||
+          e.body?['error_code'] == unsupportedKeysForSchemaErrorCode ||
+          e.body?['error_code'] == clientCoverageGateLockedErrorCode) {
+        rethrow;
       }
       if (e.message == 'PERMISSIONS_CONFLICT') {
         throw const PermissionsConcurrencyException(

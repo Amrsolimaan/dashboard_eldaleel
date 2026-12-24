@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/constants/entitlement_keys.dart';
 import '../../../../core/services/admin_gateway_service.dart';
 import '../../data/tenant_provision_service.dart';
 import 'tenant_provision_state.dart';
@@ -42,7 +43,7 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
     } on AdminGatewayUnauthorizedException {
       emit(const TenantProvisionError('انتهت الجلسة، جارٍ تسجيل الخروج...'));
     } on AdminGatewayException catch (e) {
-      emit(TenantProvisionError(_errorMessage(e.message)));
+      emit(TenantProvisionError(_errorMessage(e.message, e.body)));
     } catch (e) {
       emit(TenantProvisionError('حدث خطأ — حاول مرة أخرى ($e)'));
     }
@@ -52,7 +53,9 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
     emit(const TenantProvisionInitial());
   }
 
-  String _errorMessage(String error) {
+  String _errorMessage(String error, [Map<String, dynamic>? body]) {
+    final formatted = formatEntitlementGatewayErrorAr(error, body);
+    if (formatted != null) return formatted;
     switch (error) {
       case 'MISSING_NAME':
         return 'يجب إدخال اسم المستأجر';
@@ -60,8 +63,10 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
         return 'الحد الأقصى للأجهزة يجب أن يكون 1 على الأقل';
       case 'INVALID_MAX_KDS_SCREENS':
         return 'عدد شاشات المطبخ يجب أن يكون عدداً صحيحاً صفراً أو أكثر';
-      case 'INVALID_ENTITLEMENT_KEYS':
-        return 'صلاحيات غير معروفة في الاختيار — أعد المحاولة';
+      case 'INVALID_SCHEMA_VERSION':
+      case 'INVALID_GRANTED_KEYS':
+      case 'INVALID_PERMISSIONS':
+        return 'صيغة الصلاحيات المرسلة غير صالحة — لم يُنشأ المستأجر';
       case 'CONNECTION_ERROR':
         return 'تعذر الاتصال — تحقق من الإنترنت';
       default:

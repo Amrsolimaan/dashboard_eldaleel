@@ -70,9 +70,20 @@ class TenantEntitlementsService {
         // Never retry a schema downgrade rejection inside the CAS loop.
         rethrow;
       } on AdminGatewayException catch (e) {
+        final errCode = e.body?['error_code'] as String?;
         if (e.message == schemaDowngradeErrorCode ||
-            e.body?['error_code'] == schemaDowngradeErrorCode) {
+            errCode == schemaDowngradeErrorCode) {
           throw SchemaDowngradeRejectedException.fromResponseBody(e.body);
+        }
+        // Fail-closed with ZERO retry on 400 validation errors and 409
+        // CLIENT_COVERAGE_GATE_LOCKED. Only `VERSION_CONFLICT` retries.
+        if (e.message == invalidEntitlementKeysErrorCode ||
+            e.message == unsupportedKeysForSchemaErrorCode ||
+            e.message == clientCoverageGateLockedErrorCode ||
+            errCode == invalidEntitlementKeysErrorCode ||
+            errCode == unsupportedKeysForSchemaErrorCode ||
+            errCode == clientCoverageGateLockedErrorCode) {
+          rethrow;
         }
         if (e.message != 'VERSION_CONFLICT') rethrow;
         final currentVersion = (e.body?['current_version'] as num?)?.toInt();

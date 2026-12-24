@@ -17,17 +17,18 @@ library;
 ///
 /// 2 (plan_kds.md KDS-3, DA-6): adds [kdsEntitlementKey].
 /// 3 (D-P3): adds [attendanceEntitlementKey].
-const int entitlementSchemaVersion = 3;
+/// 4 (S4): adds 14 sub-feature / report / inventory / offers / shift keys
+///         (closed 38-key catalog).
+const int entitlementSchemaVersion = 4;
 
 /// The Kitchen Display System feature flag (plan_kds.md D-19b).
 ///
-/// OPEN BY DEFAULT - the one exception to deny-by-default: a stored block
-/// written before this key existed (`schema_version` below
-/// [kdsSinceSchemaVersion]) counts it as granted, on the server (when it signs
-/// the block) and in the app (cached blocks). Only a block this Dashboard
-/// writes with catalog 2+ can switch it off, by leaving the key out. No stored
-/// row is rewritten. [effectiveGrantedKeys] applies the same rule here, so the
-/// editor shows the switch ON for such a row.
+/// OPEN BY DEFAULT - a stored non-empty block written before this key existed
+/// (`schema_version` below [kdsSinceSchemaVersion]) counts it as granted, on
+/// the server (when it signs the block) and in the app (cached blocks). Only a
+/// block this Dashboard writes with catalog 2+ can switch it off, by leaving
+/// the key out. No stored row is rewritten. [effectiveGrantedKeys] applies the
+/// same rule here, so the editor shows the switch ON for such a row.
 const String kdsEntitlementKey = 'kds';
 
 /// The catalog version that introduced [kdsEntitlementKey].
@@ -44,6 +45,104 @@ const String attendanceEntitlementKey = 'employees.attendance';
 
 /// The catalog version that introduced [attendanceEntitlementKey].
 const int attendanceSinceSchemaVersion = 3;
+
+/// The catalog version that introduced the 14 Schema v4 keys (positions 25–38).
+const int v4SinceSchemaVersion = 4;
+
+/// Schema v4 report sub-tab keys (positions 25–31; open by default for
+/// non-empty blocks with `storedSchema < 4`).
+const String reportsSalesEntitlementKey = 'reports.sales';
+const String reportsInventoryEntitlementKey = 'reports.inventory';
+const String reportsCustomersEntitlementKey = 'reports.customers';
+const String reportsFinancialCenterEntitlementKey = 'reports.financial_center';
+const String reportsSuppliersEntitlementKey = 'reports.suppliers';
+const String reportsKitchenEntitlementKey = 'reports.kitchen';
+const String reportsMenuEntitlementKey = 'reports.menu';
+
+/// Schema v4 sub-feature keys (positions 32–38; open by default for non-empty
+/// blocks with `storedSchema < 4`).
+const String employeesLeavesAdvancesEntitlementKey =
+    'employees.leaves_advances';
+const String offersAnalyticsEntitlementKey = 'offers.analytics';
+const String offersCompetitionsEntitlementKey = 'offers.competitions';
+const String inventoryPurchaseOrdersEntitlementKey =
+    'inventory.purchase_orders';
+const String inventoryStocktakeEntitlementKey = 'inventory.stocktake';
+const String inventoryTransfersEntitlementKey = 'inventory.transfers';
+const String shiftsHistoryEntitlementKey = 'shifts.history';
+
+/// Server error code returned on HTTP 400 when `granted_keys` contains unknown
+/// keys or has an invalid shape (`R03`).
+const String invalidEntitlementKeysErrorCode = 'INVALID_ENTITLEMENT_KEYS';
+const String invalidEntitlementKeysFallbackMessageAr =
+    'تم رفض حفظ الصلاحيات: قائمة المفاتيح غير صالحة.';
+const String invalidEntitlementKeysFallbackMessageEn =
+    'Entitlement update rejected: the entitlement key list is invalid.';
+
+/// Server error code returned on HTTP 400 when one or more known keys require a
+/// schema version newer than the writer's schema (`R03`).
+const String unsupportedKeysForSchemaErrorCode = 'UNSUPPORTED_KEYS_FOR_SCHEMA';
+const String unsupportedKeysForSchemaFallbackMessageAr =
+    'تم رفض حفظ الصلاحيات: المفاتيح المرسلة أحدث من إصدار لوحة التحكم. حدّث لوحة التحكم ثم أعد المحاولة.';
+const String unsupportedKeysForSchemaFallbackMessageEn =
+    'Entitlement update rejected: one or more entitlement keys are newer than the dashboard entitlement schema. Update the dashboard and retry.';
+
+/// Server error code returned on HTTP 409 when explicit denial of a v4 key is
+/// attempted while `V4_EXPLICIT_DENIALS_ENABLED` is locked (`B01`).
+const String clientCoverageGateLockedErrorCode = 'CLIENT_COVERAGE_GATE_LOCKED';
+const String clientCoverageGateLockedFallbackMessageAr =
+    'تم رفض حفظ الصلاحيات: لا يمكن إغلاق أي مفتاح من مفاتيح v4 صراحةً قبل إثبات تغطية كل الأجهزة بـ POS v4 وتفعيل بوابة تغطية العملاء على الخادم.';
+const String clientCoverageGateLockedFallbackMessageEn =
+    'Entitlement update rejected: explicit denial of schema v4 keys is locked until every device is proven to run POS v4 and the server client-coverage gate is enabled.';
+
+/// Formats structured entitlement-gate server errors (`400 INVALID_ENTITLEMENT_KEYS`,
+/// `400 UNSUPPORTED_KEYS_FOR_SCHEMA`, `409 CLIENT_COVERAGE_GATE_LOCKED`) into an
+/// Arabic message for the admin UI, preserving server-supplied `message_ar` and
+/// key details (`missing_v4_keys` / `unsupported_keys` / `invalid_keys`).
+/// Returns `null` when [errorCode] / [body] is not one of these three codes.
+String? formatEntitlementGatewayErrorAr(
+  String? errorCode,
+  Map<String, dynamic>? body,
+) {
+  final bodyErrorCode = body?['error_code'];
+  final effectiveCode = (bodyErrorCode is String && bodyErrorCode.isNotEmpty)
+      ? bodyErrorCode
+      : errorCode;
+
+  String resolveAr(String fallback) {
+    final msg = body?['message_ar'];
+    return (msg is String && msg.trim().isNotEmpty) ? msg.trim() : fallback;
+  }
+
+  List<String> stringListField(String key) {
+    final raw = body?[key];
+    if (raw is! List) return const [];
+    return raw.whereType<String>().where((s) => s.isNotEmpty).toList();
+  }
+
+  switch (effectiveCode) {
+    case clientCoverageGateLockedErrorCode:
+      final base = resolveAr(clientCoverageGateLockedFallbackMessageAr);
+      final missing = stringListField('missing_v4_keys');
+      if (missing.isEmpty) {
+        return '$base ($clientCoverageGateLockedErrorCode)';
+      }
+      return '$base\nالمفاتيح غير المفعّلة (${missing.length}): '
+          '${missing.join('، ')} ($clientCoverageGateLockedErrorCode)';
+    case unsupportedKeysForSchemaErrorCode:
+      final base = resolveAr(unsupportedKeysForSchemaFallbackMessageAr);
+      final unsupported = stringListField('unsupported_keys');
+      if (unsupported.isEmpty) return base;
+      return '$base\nالمفاتيح غير المدعومة: ${unsupported.join('، ')}';
+    case invalidEntitlementKeysErrorCode:
+      final base = resolveAr(invalidEntitlementKeysFallbackMessageAr);
+      final invalid = stringListField('invalid_keys');
+      if (invalid.isEmpty) return base;
+      return '$base\nالمفاتيح غير المعروفة: ${invalid.join('، ')}';
+    default:
+      return null;
+  }
+}
 
 /// Server error code returned on HTTP 409 when a writer attempts to save with
 /// an older entitlement schema than what is already stored (`§2.2`).
@@ -106,7 +205,7 @@ class SchemaDowngradeRejectedException implements Exception {
 /// Structural classification of a stored entitlement block (`§1.3` & `§2.5.2`).
 enum StoredEntitlementBlockKind {
   /// Eligible legacy row with no explicit block (`version == 0` and either
-  /// `null` or structurally valid block) -> opens all 24 keys.
+  /// `null` or structurally valid block) -> opens all 38 keys.
   eligibleLegacyMissingBlock,
 
   /// Corrupt or invalid explicit block (e.g. `version > 0` with `null` block,
@@ -114,12 +213,12 @@ enum StoredEntitlementBlockKind {
   /// keys) -> MUST fail closed (never treated as FullGrant).
   malformedExplicitBlock,
 
-  /// Valid non-empty block stored under an older schema (`< 3`), including
-  /// `version > 0` -> shows open-by-default keys checked and pins schema 3 on
+  /// Valid non-empty block stored under an older schema (`< 4`), including
+  /// `version > 0` -> shows open-by-default keys checked and pins schema 4 on
   /// save.
   validLegacySchemaBlock,
 
-  /// Valid non-empty block stored under the current schema (`== 3`) -> keys
+  /// Valid non-empty block stored under the current schema (`== 4`) -> keys
   /// are explicit (absence means explicit denial).
   validCurrentSchemaBlock,
 
@@ -174,9 +273,16 @@ class PermissionsConcurrencyException implements Exception {
   String toString() => message;
 }
 
-/// The complete catalog of entitlement keys (24 keys in schema v3).
+/// The complete closed catalog of entitlement keys (38 keys in schema v4).
+///
+/// Order is strictly deterministic and byte-identical to POS and Server:
+/// keys 1–24 preserve the pre-v4 order verbatim; keys 25–38 are appended in
+/// S4 §1.2 order. Display groups (11/9/9/9) NEVER reorder this constant.
+///
+/// Explicitly NOT in catalog: `reports.attendance`, `settings.notifications`,
+/// `reports.financial`.
 const List<String> allEntitlementKeys = [
-  // Main pages
+  // 1–11: Main pages (schema 1)
   'pos',
   'products',
   'inventory',
@@ -188,7 +294,7 @@ const List<String> allEntitlementKeys = [
   'offers',
   'reports',
   'settings',
-  // Settings sub-tabs
+  // 12–20: Settings sub-tabs (schema 1)
   'settings.restaurant',
   'settings.employees',
   'settings.financial',
@@ -198,15 +304,76 @@ const List<String> allEntitlementKeys = [
   'settings.suppliers',
   'settings.fingerprint',
   'settings.branches',
-  // Reports sub-tabs
+  // 21–22: Legacy Reports sub-tabs (schema 1)
   'reports.employee',
   'reports.expenses',
-  // Extra features
+  // 23–24: Legacy feature keys (schema 2 & 3)
   kdsEntitlementKey,
   attendanceEntitlementKey,
+  // 25–31: Schema v4 Reports sub-tabs (schema 4)
+  reportsSalesEntitlementKey,
+  reportsInventoryEntitlementKey,
+  reportsCustomersEntitlementKey,
+  reportsFinancialCenterEntitlementKey,
+  reportsSuppliersEntitlementKey,
+  reportsKitchenEntitlementKey,
+  reportsMenuEntitlementKey,
+  // 32–38: Schema v4 sub-features (schema 4)
+  employeesLeavesAdvancesEntitlementKey,
+  offersAnalyticsEntitlementKey,
+  offersCompetitionsEntitlementKey,
+  inventoryPurchaseOrdersEntitlementKey,
+  inventoryStocktakeEntitlementKey,
+  inventoryTransfersEntitlementKey,
+  shiftsHistoryEntitlementKey,
 ];
 
-/// Main page keys (tabs) — granted individually.
+/// Schema version that introduced each catalog key (matching POS & Server).
+const Map<String, int> entitlementSinceSchemaVersion = {
+  'pos': 1,
+  'products': 1,
+  'inventory': 1,
+  'suppliers': 1,
+  'shifts': 1,
+  'employees': 1,
+  'payroll': 1,
+  'customers': 1,
+  'offers': 1,
+  'reports': 1,
+  'settings': 1,
+  'settings.restaurant': 1,
+  'settings.employees': 1,
+  'settings.financial': 1,
+  'settings.permissions': 1,
+  'settings.system': 1,
+  'settings.inventory': 1,
+  'settings.suppliers': 1,
+  'settings.fingerprint': 1,
+  'settings.branches': 1,
+  'reports.employee': 1,
+  'reports.expenses': 1,
+  kdsEntitlementKey: kdsSinceSchemaVersion,
+  attendanceEntitlementKey: attendanceSinceSchemaVersion,
+  reportsSalesEntitlementKey: v4SinceSchemaVersion,
+  reportsInventoryEntitlementKey: v4SinceSchemaVersion,
+  reportsCustomersEntitlementKey: v4SinceSchemaVersion,
+  reportsFinancialCenterEntitlementKey: v4SinceSchemaVersion,
+  reportsSuppliersEntitlementKey: v4SinceSchemaVersion,
+  reportsKitchenEntitlementKey: v4SinceSchemaVersion,
+  reportsMenuEntitlementKey: v4SinceSchemaVersion,
+  employeesLeavesAdvancesEntitlementKey: v4SinceSchemaVersion,
+  offersAnalyticsEntitlementKey: v4SinceSchemaVersion,
+  offersCompetitionsEntitlementKey: v4SinceSchemaVersion,
+  inventoryPurchaseOrdersEntitlementKey: v4SinceSchemaVersion,
+  inventoryStocktakeEntitlementKey: v4SinceSchemaVersion,
+  inventoryTransfersEntitlementKey: v4SinceSchemaVersion,
+  shiftsHistoryEntitlementKey: v4SinceSchemaVersion,
+};
+
+/// Returns the schema version that introduced [key], or `null` if unknown.
+int? sinceSchemaVersion(String key) => entitlementSinceSchemaVersion[key];
+
+/// Main page keys (tabs) — 11 keys, display group 1 of 11/9/9/9.
 const List<String> mainEntitlementKeys = [
   'pos',
   'products',
@@ -221,7 +388,8 @@ const List<String> mainEntitlementKeys = [
   'settings',
 ];
 
-/// Settings sub-tab keys — require the parent `settings` key to be reachable.
+/// Settings sub-tab keys — 9 keys, display group 2 of 11/9/9/9.
+/// Require the parent `settings` key to be reachable.
 const List<String> settingsEntitlementKeys = [
   'settings.restaurant',
   'settings.employees',
@@ -234,16 +402,31 @@ const List<String> settingsEntitlementKeys = [
   'settings.branches',
 ];
 
-/// Reports sub-tab keys — require the parent `reports` key to be reachable.
+/// Reports sub-tab keys — 9 keys, display group 3 of 11/9/9/9.
+/// Require the parent `reports` key to be reachable.
 const List<String> reportsEntitlementKeys = [
   'reports.employee',
   'reports.expenses',
+  reportsSalesEntitlementKey,
+  reportsInventoryEntitlementKey,
+  reportsCustomersEntitlementKey,
+  reportsFinancialCenterEntitlementKey,
+  reportsSuppliersEntitlementKey,
+  reportsKitchenEntitlementKey,
+  reportsMenuEntitlementKey,
 ];
 
-/// Extra feature keys — not a page; each switches one feature on or off.
+/// Extra feature & sub-tab keys — 9 keys, display group 4 of 11/9/9/9.
 const List<String> featureEntitlementKeys = [
   kdsEntitlementKey,
   attendanceEntitlementKey,
+  employeesLeavesAdvancesEntitlementKey,
+  offersAnalyticsEntitlementKey,
+  offersCompetitionsEntitlementKey,
+  inventoryPurchaseOrdersEntitlementKey,
+  inventoryStocktakeEntitlementKey,
+  inventoryTransfersEntitlementKey,
+  shiftsHistoryEntitlementKey,
 ];
 
 /// Description for the Kitchen Display entitlement tooltip.
@@ -264,6 +447,27 @@ const String entitlementKeyDescriptionAttendanceEn =
     'Payroll, or historical reports. Open by default for non-empty blocks older '
     'than schema 3.';
 
+/// Description for `employees.leaves_advances` tooltip (S4 §8.2).
+const String entitlementKeyDescriptionLeavesAdvances =
+    'لا يمنع الرواتب من قراءة الإجازات والسلف التاريخية أو حسابها';
+
+/// Description for `inventory.stocktake` tooltip (S4 §8.2).
+const String entitlementKeyDescriptionStocktake =
+    'لا يؤثر على المخزون الأساسي ولا المبيعات ولا الوصفات ولا الهالك ولا '
+    'stock_ledger ولا ديون الموردين';
+
+/// Description for `inventory.purchase_orders` tooltip (S4 §8.2).
+const String entitlementKeyDescriptionPurchaseOrders =
+    'لا يؤثر على ديون الموردين ومدفوعاتهم';
+
+/// Description for `offers.competitions` tooltip (S4 §8.2).
+const String entitlementKeyDescriptionCompetitions =
+    'تبقى العروض العادية والمسابقات التاريخية سليمة';
+
+/// Description for `shifts.history` tooltip (S4 §8.2).
+const String entitlementKeyDescriptionShiftsHistory =
+    'لا يؤثر على الوردية الحالية';
+
 /// Parent key for settings sub-tabs.
 const String settingsParentKey = 'settings';
 
@@ -274,7 +478,7 @@ const String reportsParentKey = 'reports';
 const String entitlementKeyDescriptionInventory =
     'المخزون يشمل الهالك — يشاركان نفس الترخيص';
 
-/// Arabic display labels for every catalog key.
+/// Arabic display labels for every catalog key (38 keys).
 const Map<String, String> entitlementKeyLabels = {
   'pos': 'نقطة البيع (POS)',
   'products': 'الأصناف (Products)',
@@ -301,14 +505,32 @@ const Map<String, String> entitlementKeyLabels = {
   'reports.expenses': 'تقارير المصروفات',
   kdsEntitlementKey: '📺 شاشات المطبخ (KDS)',
   attendanceEntitlementKey: '🕒 حضور الموظفين والبصمة',
+  reportsSalesEntitlementKey: 'تقارير المبيعات',
+  reportsInventoryEntitlementKey: 'تقارير المخزون',
+  reportsCustomersEntitlementKey: 'تقارير العملاء',
+  reportsFinancialCenterEntitlementKey: 'تقارير المركز المالي',
+  reportsSuppliersEntitlementKey: 'تقارير الموردين',
+  reportsKitchenEntitlementKey: '📺 أداء المطبخ (تقارير)',
+  reportsMenuEntitlementKey: 'تقارير المنيو',
+  employeesLeavesAdvancesEntitlementKey: 'الإجازات والسلف (Leaves & Advances)',
+  offersAnalyticsEntitlementKey: 'تحليلات العروض (Offers Analytics)',
+  offersCompetitionsEntitlementKey: '🏆 المسابقات (Offers Competitions)',
+  inventoryPurchaseOrdersEntitlementKey: 'أوامر الشراء (Purchase Orders)',
+  inventoryStocktakeEntitlementKey: 'الجرد (Stocktake)',
+  inventoryTransfersEntitlementKey: 'التحويلات بين الفروع (Transfers)',
+  shiftsHistoryEntitlementKey: 'سجل الورديات (Shift History)',
 };
 
-/// D-P3 / DA-6 read-time rule, identical to `_shared/entitlement_signing.ts`:
+/// Generalized S4 / D-P3 / DA-6 read-time rule, identical to
+/// `_shared/entitlement_signing.ts`:
 /// - Empty [rawKeys] stays empty (explicit denial — never open-default).
-/// - Non-empty with [storedSchema] < 2 -> appends `kds` if absent.
-/// - Non-empty with [storedSchema] < 3 -> appends `employees.attendance` if absent.
-/// - [storedSchema] >= 3 -> no additions.
-/// Deterministic order (`kds` then `employees.attendance`) with deduplication.
+/// - Deduplicates [rawKeys] preserving their original order.
+/// - Iterates [allEntitlementKeys] in deterministic order 1→38: appends every
+///   key whose [sinceSchemaVersion] > [storedSchema] if not already present.
+///   * storedSchema = 1 -> appends keys 23→38
+///   * storedSchema = 2 -> appends keys 24→38
+///   * storedSchema = 3 -> appends keys 25→38
+///   * storedSchema >= 4 -> no additions
 List<String> effectiveGrantedKeysForSchema(
   int storedSchema,
   Iterable<String> rawKeys,
@@ -321,12 +543,11 @@ List<String> effectiveGrantedKeysForSchema(
     }
   }
   if (out.isEmpty) return const [];
-  if (storedSchema < kdsSinceSchemaVersion && seen.add(kdsEntitlementKey)) {
-    out.add(kdsEntitlementKey);
-  }
-  if (storedSchema < attendanceSinceSchemaVersion &&
-      seen.add(attendanceEntitlementKey)) {
-    out.add(attendanceEntitlementKey);
+  for (final key in allEntitlementKeys) {
+    final since = entitlementSinceSchemaVersion[key] ?? 1;
+    if (storedSchema < since && seen.add(key)) {
+      out.add(key);
+    }
   }
   return out;
 }

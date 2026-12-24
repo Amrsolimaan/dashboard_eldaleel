@@ -18,9 +18,9 @@ void main() {
     AdminGatewayService.instance.httpPostOverrideForTest = null;
   });
 
-  group('D3-C03 (Dashboard): Catalog v3, effectiveGrantedKeys & 5-state classifier', () {
-    test('catalog has 24 keys matching POS order with employees.attendance after kds', () {
-      expect(entitlementSchemaVersion, 3);
+  group('D3-C03 (Dashboard): Catalog v4, effectiveGrantedKeys & 5-state classifier', () {
+    test('catalog has 38 keys matching POS order with 14 v4 keys after employees.attendance', () {
+      expect(entitlementSchemaVersion, 4);
       expect(allEntitlementKeys, const <String>[
         'pos',
         'products',
@@ -46,15 +46,31 @@ void main() {
         'reports.expenses',
         'kds',
         'employees.attendance',
+        'reports.sales',
+        'reports.inventory',
+        'reports.customers',
+        'reports.financial_center',
+        'reports.suppliers',
+        'reports.kitchen',
+        'reports.menu',
+        'employees.leaves_advances',
+        'offers.analytics',
+        'offers.competitions',
+        'inventory.purchase_orders',
+        'inventory.stocktake',
+        'inventory.transfers',
+        'shifts.history',
       ]);
       expect(attendanceSinceSchemaVersion, 3);
+      expect(v4SinceSchemaVersion, 4);
       expect(entitlementKeyDescriptionAttendance, isNotEmpty);
       expect(entitlementKeyDescriptionAttendanceEn, isNotEmpty);
     });
 
-    test('effectiveGrantedKeys handles schema 1/2/3/absent x empty/non-empty + dedupe order', () {
+    test('effectiveGrantedKeys handles schema 1/2/3/4/absent x empty/non-empty + dedupe order', () {
+      final v4Tail = allEntitlementKeys.sublist(24);
       // Empty stays empty across all schemas
-      for (final s in [1, 2, 3]) {
+      for (final s in [1, 2, 3, 4]) {
         expect(effectiveGrantedKeysForSchema(s, const []), isEmpty);
         expect(
           effectiveGrantedKeys({'schema_version': s, 'granted_keys': []}),
@@ -62,25 +78,31 @@ void main() {
         );
       }
 
-      // Schema 1 (or absent) non-empty appends kds then employees.attendance with dedupe
+      // Schema 1 (or absent) non-empty appends kds, employees.attendance, and 14 v4 keys
       expect(
         effectiveGrantedKeysForSchema(1, const ['pos', 'pos', 'employees']),
-        const ['pos', 'employees', 'kds', 'employees.attendance'],
+        ['pos', 'employees', 'kds', 'employees.attendance', ...v4Tail],
       );
       expect(
         effectiveGrantedKeys(const {'granted_keys': ['pos']}),
-        const ['pos', 'kds', 'employees.attendance'],
+        ['pos', 'kds', 'employees.attendance', ...v4Tail],
       );
 
-      // Schema 2 non-empty appends employees.attendance only
+      // Schema 2 non-empty appends employees.attendance + 14 v4 keys
       expect(
         effectiveGrantedKeysForSchema(2, const ['pos', 'kds']),
-        const ['pos', 'kds', 'employees.attendance'],
+        ['pos', 'kds', 'employees.attendance', ...v4Tail],
       );
 
-      // Schema 3 non-empty makes NO additions
+      // Schema 3 non-empty appends 14 v4 keys only
       expect(
         effectiveGrantedKeysForSchema(3, const ['pos', 'employees']),
+        ['pos', 'employees', ...v4Tail],
+      );
+
+      // Schema 4 non-empty makes NO additions
+      expect(
+        effectiveGrantedKeysForSchema(4, const ['pos', 'employees']),
         const ['pos', 'employees'],
       );
     });
@@ -106,8 +128,8 @@ void main() {
           block: const {'schema_version': 0, 'granted_keys': ['pos']},
           version: 1,
         ),
-        'schema_version = 4 (future)': (
-          block: const {'schema_version': 4, 'granted_keys': ['pos']},
+        'schema_version = 5 (future)': (
+          block: const {'schema_version': 5, 'granted_keys': ['pos']},
           version: 1,
         ),
         'schema_version non-int': (
@@ -213,7 +235,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('eligibleLegacyMissingBlock prefills 24 keys + legacy banner', (tester) async {
+    testWidgets('eligibleLegacyMissingBlock prefills 38 keys + legacy banner', (tester) async {
       Set<String>? saved;
       final cls = classifyStoredEntitlementBlock(null, 0);
       await pumpDialog(
@@ -224,19 +246,19 @@ void main() {
       );
 
       expect(find.textContaining('ترخيص قديم مفتوح بالكامل'), findsOneWidget);
-      expect(find.textContaining('schema: 1 → 3'), findsOneWidget);
+      expect(find.textContaining('schema: 1 → 4'), findsOneWidget);
       expect(find.textContaining('version: 0 → 1'), findsOneWidget);
-      expect(find.textContaining('(24/24)'), findsOneWidget);
+      expect(find.textContaining('(38/38)'), findsOneWidget);
 
       await tester.tap(find.text('حفظ'));
       await tester.pumpAndSettle();
-      expect(saved?.length, 24);
+      expect(saved?.length, 38);
     });
 
     testWidgets('malformedExplicitBlock disables editing & Save and shows diagnostic reason + unknown keys', (tester) async {
       final cls = classifyStoredEntitlementBlock(
         const {
-          'schema_version': 3,
+          'schema_version': 4,
           'granted_keys': ['pos', 'mystery.feature'],
         },
         5,
@@ -249,7 +271,7 @@ void main() {
 
       expect(find.textContaining('بيانات غير صالحة: UNKNOWN_ENTITLEMENT_KEYS'), findsOneWidget);
       expect(find.textContaining('mystery.feature'), findsOneWidget);
-      expect(find.textContaining('(0/24)'), findsOneWidget);
+      expect(find.textContaining('(0/38)'), findsOneWidget);
       expect(find.textContaining('schema: غير صالحة'), findsOneWidget);
 
       final saveBtn = tester.widget<ElevatedButton>(
@@ -258,7 +280,7 @@ void main() {
       expect(saveBtn.onPressed, isNull);
     });
 
-    testWidgets('validLegacySchemaBlock (v2, version > 0) shows pinning banner and checks employees.attendance', (tester) async {
+    testWidgets('validLegacySchemaBlock (v2, version > 0) shows pinning banner and checks attendance + 14 v4 keys', (tester) async {
       Set<String>? saved;
       final cls = classifyStoredEntitlementBlock(
         const {
@@ -275,23 +297,24 @@ void main() {
       );
 
       expect(
-        find.textContaining('سيتم تثبيت schema 3 عند الحفظ'),
+        find.textContaining('سيتم تثبيت schema 4 عند الحفظ'),
         findsOneWidget,
       );
       expect(find.textContaining('مفتوح بالكامل'), findsNothing);
-      expect(find.textContaining('schema: 2 → 3'), findsOneWidget);
+      expect(find.textContaining('schema: 2 → 4'), findsOneWidget);
       expect(find.textContaining('version: 5 → 6'), findsOneWidget);
-      expect(find.textContaining('(4/24)'), findsOneWidget);
+      expect(find.textContaining('(18/38)'), findsOneWidget);
 
       await tester.tap(find.text('حفظ'));
       await tester.pumpAndSettle();
       expect(saved, contains(attendanceEntitlementKey));
       expect(saved, contains(kdsEntitlementKey));
+      expect(saved, contains(shiftsHistoryEntitlementKey));
     });
 
     testWidgets('validExplicitEmptyBlock keeps empty selection + full-denial banner', (tester) async {
       final cls = classifyStoredEntitlementBlock(
-        const {'schema_version': 3, 'granted_keys': []},
+        const {'schema_version': 4, 'granted_keys': []},
         3,
       );
       await pumpDialog(
@@ -301,14 +324,14 @@ void main() {
       );
 
       expect(find.textContaining('رفض كامل'), findsOneWidget);
-      expect(find.textContaining('(0/24)'), findsOneWidget);
+      expect(find.textContaining('(0/38)'), findsOneWidget);
     });
 
-    testWidgets('validCurrentSchemaBlock (v3) preserves explicit omission of employees.attendance', (tester) async {
+    testWidgets('validCurrentSchemaBlock (v4) preserves explicit omission of attendance and v4 keys', (tester) async {
       Set<String>? saved;
       final cls = classifyStoredEntitlementBlock(
         const {
-          'schema_version': 3,
+          'schema_version': 4,
           'granted_keys': ['pos', 'employees'],
         },
         7,
@@ -320,7 +343,7 @@ void main() {
         onResult: (r) => saved = r,
       );
 
-      expect(find.textContaining('(2/24)'), findsOneWidget);
+      expect(find.textContaining('(2/38)'), findsOneWidget);
       await tester.tap(find.text('حفظ'));
       await tester.pumpAndSettle();
       expect(saved, {'pos', 'employees'});
@@ -328,8 +351,8 @@ void main() {
     });
   });
 
-  group('D3-C07: Services schema 3 writes, 409 SCHEMA_DOWNGRADE_REJECTED (0 retry), & CAS', () {
-    test('all 5 write paths send schema 3 matching Edge Function field names', () async {
+  group('D3-C07: Services schema 4 writes, 409 SCHEMA_DOWNGRADE_REJECTED (0 retry), & CAS', () {
+    test('all 5 write paths send schema 4 matching Edge Function field names', () async {
       final calls = <({String url, Map<String, dynamic> body})>[];
       AdminGatewayService.instance.httpPostOverrideForTest = (url, body) async {
         calls.add((url: url, body: body));
@@ -401,13 +424,13 @@ void main() {
 
       expect(calls.length, 5);
       // admin-gateway uses camelCase `schemaVersion`
-      expect((calls[0].body['payload'] as Map)['schemaVersion'], 3);
-      expect((calls[1].body['payload'] as Map)['schemaVersion'], 3);
-      expect((calls[2].body['payload'] as Map)['schemaVersion'], 3);
+      expect((calls[0].body['payload'] as Map)['schemaVersion'], 4);
+      expect((calls[1].body['payload'] as Map)['schemaVersion'], 4);
+      expect((calls[2].body['payload'] as Map)['schemaVersion'], 4);
       // tenant-provision uses snake_case `schema_version`
-      expect(calls[3].body['schema_version'], 3);
+      expect(calls[3].body['schema_version'], 4);
       // generate_key uses `permissions.schema_version`
-      expect((calls[4].body['permissions'] as Map)['schema_version'], 3);
+      expect((calls[4].body['permissions'] as Map)['schema_version'], 4);
     });
 
     test('409 SCHEMA_DOWNGRADE_REJECTED throws SchemaDowngradeRejectedException with ZERO retry', () async {

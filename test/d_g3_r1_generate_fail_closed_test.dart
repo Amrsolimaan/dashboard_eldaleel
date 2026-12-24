@@ -40,11 +40,11 @@ void main() {
   });
 
   group('matchesExpectedPermissionsBlock', () {
-    test('accepts exact schema 3 match including empty denial and dedupe/sort', () {
+    test('accepts exact schema 4 match including empty denial and dedupe/sort', () {
       expect(
         matchesExpectedPermissionsBlock(
           rawPermissions: {
-            'schema_version': 3,
+            'schema_version': 4,
             'version': 1,
             'granted_keys': ['reports.employee', 'pos', 'employees'],
           },
@@ -56,7 +56,7 @@ void main() {
       expect(
         matchesExpectedPermissionsBlock(
           rawPermissions: {
-            'schema_version': 3,
+            'schema_version': 4,
             'version': 1,
             'granted_keys': <String>[],
           },
@@ -68,7 +68,7 @@ void main() {
       expect(
         matchesExpectedPermissionsBlock(
           rawPermissions: {
-            'schema_version': 3,
+            'schema_version': 4,
             'granted_keys': ['pos'],
           },
           permissionsVersion: 2,
@@ -91,23 +91,23 @@ void main() {
           expectedKeys: const ['pos'],
         ),
         'permissionsVersion null': matchesExpectedPermissionsBlock(
-          rawPermissions: const {'schema_version': 3, 'granted_keys': ['pos']},
+          rawPermissions: const {'schema_version': 4, 'granted_keys': ['pos']},
           permissionsVersion: null,
           expectedKeys: const ['pos'],
         ),
         'permissionsVersion 0': matchesExpectedPermissionsBlock(
-          rawPermissions: const {'schema_version': 3, 'granted_keys': ['pos']},
+          rawPermissions: const {'schema_version': 4, 'granted_keys': ['pos']},
           permissionsVersion: 0,
           expectedKeys: const ['pos'],
         ),
-        'schema 2 instead of 3': matchesExpectedPermissionsBlock(
-          rawPermissions: const {'schema_version': 2, 'granted_keys': ['pos']},
+        'schema 3 instead of 4': matchesExpectedPermissionsBlock(
+          rawPermissions: const {'schema_version': 3, 'granted_keys': ['pos']},
           permissionsVersion: 1,
           expectedKeys: const ['pos'],
         ),
         'block version mismatch': matchesExpectedPermissionsBlock(
           rawPermissions: const {
-            'schema_version': 3,
+            'schema_version': 4,
             'version': 2,
             'granted_keys': ['pos'],
           },
@@ -116,7 +116,7 @@ void main() {
         ),
         'non-string element in granted_keys': matchesExpectedPermissionsBlock(
           rawPermissions: const {
-            'schema_version': 3,
+            'schema_version': 4,
             'granted_keys': ['pos', 123],
           },
           permissionsVersion: 1,
@@ -124,7 +124,7 @@ void main() {
         ),
         'extra key (employees.attendance leaked)': matchesExpectedPermissionsBlock(
           rawPermissions: const {
-            'schema_version': 3,
+            'schema_version': 4,
             'granted_keys': ['pos', 'employees.attendance'],
           },
           permissionsVersion: 1,
@@ -132,7 +132,7 @@ void main() {
         ),
         'missing key': matchesExpectedPermissionsBlock(
           rawPermissions: const {
-            'schema_version': 3,
+            'schema_version': 4,
             'granted_keys': ['pos'],
           },
           permissionsVersion: 1,
@@ -147,7 +147,7 @@ void main() {
   });
 
   group('D-G3-R1B Fail-Closed Issuance', () {
-    test('V01-T10: atomic v3 issuance succeeds without calling ensurePermissionsStored or licenses.list', () async {
+    test('V01-T10: atomic v4 issuance succeeds without calling ensurePermissionsStored or licenses.list', () async {
       final calls = <String>[];
       Map<String, dynamic>? sentGenerateBody;
 
@@ -161,7 +161,7 @@ void main() {
             'expires_at': '2027-12-19T00:00:00.000Z',
             'license_id': 'lic-atomic-1',
             'permissions': {
-              'schema_version': 3,
+              'schema_version': 4,
               'version': 1,
               'granted_keys': ['employees', 'pos', 'reports.employee'],
             },
@@ -181,7 +181,7 @@ void main() {
 
       expect(calls, ['generate_key']);
       expect(sentGenerateBody?['permissions'], {
-        'schema_version': 3,
+        'schema_version': 4,
         'granted_keys': ['employees', 'pos', 'reports.employee'],
       });
       expect(
@@ -210,7 +210,7 @@ void main() {
             'expires_at': null,
             'license_id': 'lic-empty-1',
             'permissions': {
-              'schema_version': 3,
+              'schema_version': 4,
               'version': 1,
               'granted_keys': <String>[],
             },
@@ -230,7 +230,7 @@ void main() {
 
       expect(calls, ['generate_key']);
       expect(sentGenerateBody?['permissions'], {
-        'schema_version': 3,
+        'schema_version': 4,
         'granted_keys': <String>[],
       });
       expect(cubit.state, isA<GenerateSuccess>());
@@ -255,7 +255,7 @@ void main() {
             'replaces_license_id': 'old-revoked-id',
             'warnings': ['CUSTOMER_NAME_DIFFERS'],
             'permissions': {
-              'schema_version': 3,
+              'schema_version': 4,
               'version': 1,
               'granted_keys': ['pos'],
             },
@@ -297,7 +297,7 @@ void main() {
               'expires_at': null,
               if (badLicenseId != null) 'license_id': badLicenseId,
               'permissions': {
-                'schema_version': 3,
+                'schema_version': 4,
                 'version': 1,
                 'granted_keys': ['pos'],
               },
@@ -424,7 +424,7 @@ void main() {
             'changed': true,
             'permissionsVersion': 1,
             'permissions': {
-              'schema_version': 3,
+              'schema_version': 4,
               'version': 1,
               // Unrequested `employees.attendance` leaked!
               'granted_keys': ['pos', 'employees.attendance'],
@@ -520,7 +520,7 @@ void main() {
       await cubit.close();
     });
 
-    test('V01-T11: compatibility fallback succeeds when re-read confirms exact schema 3 block', () async {
+    test('V01-T11: compatibility fallback succeeds when re-read confirms exact schema 4 block', () async {
       final calls = <String>[];
 
       AdminGatewayService.instance.httpPostOverrideForTest = (url, body) async {
@@ -552,7 +552,7 @@ void main() {
               _licenseRowJson(
                 id: 'lic-fallback-ok',
                 permissions: {
-                  'schema_version': 3,
+                  'schema_version': 4,
                   'version': 1,
                   'granted_keys': ['employees', 'pos'],
                 },
@@ -606,7 +606,7 @@ void main() {
             'changed': true,
             'permissionsVersion': 1,
             'permissions': {
-              'schema_version': 3,
+              'schema_version': 4,
               'version': 1,
               'granted_keys': ['pos'],
             },

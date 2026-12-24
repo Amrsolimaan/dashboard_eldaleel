@@ -195,6 +195,17 @@ class TenantEntitlementsScreen extends HookWidget {
       } on AdminGatewayUnauthorizedException {
         // Session already force-signed-out by AdminGatewayService — the
         // app root will swap to AdminAuthScreen; nothing else to do here.
+      } on AdminGatewayException catch (e) {
+        if (context.mounted) {
+          final formatted = formatEntitlementGatewayErrorAr(e.message, e.body);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(formatted ?? 'تعذر الحفظ: ${e.message}'),
+              backgroundColor: Colors.red,
+              duration: const Duration(seconds: 8),
+            ),
+          );
+        }
       } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

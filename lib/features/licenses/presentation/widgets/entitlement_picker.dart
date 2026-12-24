@@ -139,6 +139,16 @@ class _GroupSection extends StatelessWidget {
         return entitlementKeyDescriptionKds;
       case attendanceEntitlementKey:
         return entitlementKeyDescriptionAttendance;
+      case employeesLeavesAdvancesEntitlementKey:
+        return entitlementKeyDescriptionLeavesAdvances;
+      case inventoryStocktakeEntitlementKey:
+        return entitlementKeyDescriptionStocktake;
+      case inventoryPurchaseOrdersEntitlementKey:
+        return entitlementKeyDescriptionPurchaseOrders;
+      case offersCompetitionsEntitlementKey:
+        return entitlementKeyDescriptionCompetitions;
+      case shiftsHistoryEntitlementKey:
+        return entitlementKeyDescriptionShiftsHistory;
       default:
         return null;
     }
