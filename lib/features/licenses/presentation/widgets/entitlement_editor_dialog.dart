@@ -1,7 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/constants/entitlement_keys.dart';
 import 'entitlement_picker.dart';
+
+/// Result popped by [EntitlementEditorDialog] when [returnLegacyResult] is true.
+class LegacyEntitlementEditResult {
+  final Set<String> grantedKeys;
+  final int maxKdsScreens;
+
+  const LegacyEntitlementEditResult({
+    required this.grantedKeys,
+    required this.maxKdsScreens,
+  });
+}
 
 /// Which row kind this editor instance is editing. Drives the ONLY visual
 /// differences between the two — see [EntitlementEditorDialog]'s own doc
@@ -51,12 +63,21 @@ class EntitlementEditorDialog extends StatefulWidget {
   /// transition display, and fail-closed locking for malformed explicit blocks.
   final StoredEntitlementClassification? classification;
 
+  /// Phase 2 (SEC-OFF-03): initial `max_kds_screens` for [EntitlementEditorKind.legacyLicense].
+  final int? initialMaxKdsScreens;
+
+  /// When `true`, Save pops a [LegacyEntitlementEditResult] containing both
+  /// the selected keys and resolved `maxKdsScreens` (`0` when `kds` is off).
+  final bool returnLegacyResult;
+
   const EntitlementEditorDialog({
     super.key,
     required this.kind,
     required this.currentVersion,
     required this.currentGrantedKeys,
     this.classification,
+    this.initialMaxKdsScreens,
+    this.returnLegacyResult = false,
   });
 
   @override
@@ -67,17 +88,39 @@ class EntitlementEditorDialog extends StatefulWidget {
 class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
   late final StoredEntitlementClassification _classification;
   late Set<String> _selected;
+  late final TextEditingController _maxKdsCtrl;
 
   bool get _isTenant => widget.kind == EntitlementEditorKind.tenant;
 
+  bool get _showLegacyKdsField =>
+      !_isTenant && _selected.contains(kdsEntitlementKey);
+
+  int? get _parsedMaxKds => int.tryParse(_maxKdsCtrl.text.trim());
+
+  bool get _kdsLimitValid {
+    if (!_showLegacyKdsField) return true;
+    final parsed = _parsedMaxKds;
+    return parsed != null && parsed >= 1;
+  }
+
+  int get _resolvedMaxKds =>
+      _selected.contains(kdsEntitlementKey) ? (_parsedMaxKds ?? 1) : 0;
+
   bool get _canSave {
     if (_classification.isMalformed) return false;
-    return findInvalidEntitlementKeys(_selected).isEmpty;
+    if (findInvalidEntitlementKeys(_selected).isNotEmpty) return false;
+    if (!_kdsLimitValid) return false;
+    return true;
   }
 
   @override
   void initState() {
     super.initState();
+    final seedMax =
+        (widget.initialMaxKdsScreens != null && widget.initialMaxKdsScreens! >= 1)
+            ? widget.initialMaxKdsScreens!
+            : 1;
+    _maxKdsCtrl = TextEditingController(text: '$seedMax');
     _classification = widget.classification ??
         (widget.currentVersion <= 0
             ? classifyStoredEntitlementBlock(null, widget.currentVersion)
@@ -101,6 +144,12 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
       case StoredEntitlementBlockKind.validCurrentSchemaBlock:
         _selected = _classification.effectiveKeys.toSet();
     }
+  }
+
+  @override
+  void dispose() {
+    _maxKdsCtrl.dispose();
+    super.dispose();
   }
 
   Widget _buildClassificationBanner() {
@@ -324,6 +373,24 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
               enabled: !_classification.isMalformed,
               onChanged: (keys) => setState(() => _selected = keys),
             ),
+            if (_showLegacyKdsField) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _maxKdsCtrl,
+                enabled: !_classification.isMalformed,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'الحد الأقصى لشاشات المطبخ',
+                  helperText: 'عدد صحيح 1 على الأقل عند تفعيل KDS',
+                  errorText: _kdsLimitValid
+                      ? null
+                      : 'يجب إدخال عدد صحيح 1 على الأقل',
+                  prefixIcon: const Icon(Icons.kitchen_outlined),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Text(
               _isTenant
@@ -345,7 +412,17 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
           style: _isTenant
               ? ElevatedButton.styleFrom(backgroundColor: Colors.indigo)
               : null,
-          onPressed: _canSave ? () => Navigator.pop(context, _selected) : null,
+          onPressed: _canSave
+              ? () => Navigator.pop(
+                    context,
+                    widget.returnLegacyResult
+                        ? LegacyEntitlementEditResult(
+                            grantedKeys: _selected,
+                            maxKdsScreens: _resolvedMaxKds,
+                          )
+                        : _selected,
+                  )
+              : null,
           child: const Text('حفظ'),
         ),
       ],

@@ -93,6 +93,7 @@ class LicensesService {
   Future<int> updatePermissions({
     required String licenseId,
     required List<String> grantedKeys,
+    int? maxKdsScreens,
   }) async {
     final invalid = findInvalidEntitlementKeys(grantedKeys);
     if (invalid.isNotEmpty) {
@@ -113,6 +114,7 @@ class LicensesService {
           // plan_kds.md DA-6: the catalog these keys were picked from; the
           // server stores it as the block's `schema_version`.
           'schemaVersion': entitlementSchemaVersion,
+          if (maxKdsScreens != null) 'maxKdsScreens': maxKdsScreens,
         },
       );
       return ((response['data'] as Map)['permissionsVersion'] as num).toInt();
@@ -142,6 +144,22 @@ class LicensesService {
       }
       rethrow;
     }
+  }
+
+  /// Phase 2 (SEC-OFF-03): updates ONLY `max_kds_screens` on a legacy license
+  /// via `admin-gateway`'s `licenses.updateMaxKdsScreens` action.
+  Future<int> updateMaxKdsScreens({
+    required String licenseId,
+    required int maxKdsScreens,
+  }) async {
+    final response = await AdminGatewayService.instance.call(
+      'licenses.updateMaxKdsScreens',
+      {
+        'licenseId': licenseId,
+        'maxKdsScreens': maxKdsScreens,
+      },
+    );
+    return ((response['data'] as Map)['maxKdsScreens'] as num).toInt();
   }
 
   /// Makes a legacy license (version 0 / NULL permissions) explicitly

@@ -1385,7 +1385,11 @@ Future<void> _confirmUpgradeToOnline(
   }
   final maxBranchesCtrl = TextEditingController(text: '1');
   final maxDevicesCtrl = TextEditingController(text: '1');
-  final maxKdsScreensCtrl = TextEditingController(text: '1');
+  final maxKdsScreensCtrl = TextEditingController(
+    text: license.hasKdsEntitlement
+        ? '${(license.maxKdsScreens != null && license.maxKdsScreens! >= 1) ? license.maxKdsScreens! : 1}'
+        : '0',
+  );
   final cooldownDaysCtrl = TextEditingController(text: '7');
   final replacementsPerMonthCtrl = TextEditingController(text: '1');
   final customerLabel = license.customerName?.trim().isNotEmpty == true
@@ -1891,27 +1895,49 @@ Future<void> _openEntitlementEditor(
   BuildContext context,
   LicenseModel license,
 ) async {
-  final result = await showDialog<Set<String>>(
+  final result = await showDialog<LegacyEntitlementEditResult>(
     context: context,
     builder: (_) => EntitlementEditorDialog(
       kind: EntitlementEditorKind.legacyLicense,
       currentVersion: license.permissionsVersion,
       currentGrantedKeys: license.grantedKeys,
       classification: license.permissionsClassification,
+      initialMaxKdsScreens: license.maxKdsScreens,
+      returnLegacyResult: true,
     ),
   );
   if (result == null || !context.mounted) return;
 
+  final initialSorted = dedupeAndSortEntitlementKeys(license.grantedKeys);
+  final nextSorted = dedupeAndSortEntitlementKeys(result.grantedKeys.toList());
+  final keysChanged = initialSorted.length != nextSorted.length ||
+      List<int>.generate(initialSorted.length, (i) => i)
+          .any((i) => initialSorted[i] != nextSorted[i]);
+  final initialEffectiveMax = license.effectiveMaxKdsScreens;
+  final kdsLimitChanged = result.maxKdsScreens != initialEffectiveMax;
+
   final cubit = context.read<LicensesCubit>();
   try {
-    await cubit.editPermissions(
-      licenseId: license.id,
-      grantedKeys: result.toList(),
-    );
+    if (!keysChanged && kdsLimitChanged) {
+      await cubit.editMaxKdsScreens(
+        licenseId: license.id,
+        maxKdsScreens: result.maxKdsScreens,
+      );
+    } else {
+      await cubit.editPermissions(
+        licenseId: license.id,
+        grantedKeys: result.grantedKeys.toList(),
+        maxKdsScreens: result.maxKdsScreens,
+      );
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ الصلاحيات بنجاح'),
+        SnackBar(
+          content: Text(
+            !keysChanged && kdsLimitChanged
+                ? 'تم تحديث حد شاشات المطبخ بنجاح'
+                : 'تم حفظ الصلاحيات بنجاح',
+          ),
           backgroundColor: Colors.green,
         ),
       );
@@ -2514,6 +2540,22 @@ class _LicenseRow extends StatelessWidget {
                             color: Colors.grey.shade500,
                           ),
                         ),
+                      if (license.hasKdsEntitlement) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.kitchen_outlined,
+                          size: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                        Text(
+                          'شاشات المطبخ: ${license.effectiveMaxKdsScreens}',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

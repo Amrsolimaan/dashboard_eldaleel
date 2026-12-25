@@ -305,10 +305,24 @@ class LicensesCubit extends Cubit<LicensesState> {
   Future<void> editPermissions({
     required String licenseId,
     required List<String> grantedKeys,
+    int? maxKdsScreens,
   }) async {
     await LicensesService.instance.updatePermissions(
       licenseId: licenseId,
       grantedKeys: grantedKeys,
+      maxKdsScreens: maxKdsScreens,
+    );
+    await load();
+  }
+
+  /// Phase 2 (SEC-OFF-03): updates only `max_kds_screens` on a legacy license.
+  Future<void> editMaxKdsScreens({
+    required String licenseId,
+    required int maxKdsScreens,
+  }) async {
+    await LicensesService.instance.updateMaxKdsScreens(
+      licenseId: licenseId,
+      maxKdsScreens: maxKdsScreens,
     );
     await load();
   }

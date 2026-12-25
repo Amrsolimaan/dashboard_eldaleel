@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:share_plus/share_plus.dart' show Share;
 
 import '../../../../core/constants/entitlement_keys.dart';
+import '../../../../core/models/license_model.dart';
 import '../../../../core/utils/phone_validator.dart';
 import '../../../auth/admin_auth_cubit.dart';
 import '../../../licenses/data/licenses_service.dart';
@@ -21,10 +22,13 @@ class GenerateScreen extends HookWidget {
     final emailCtrl = useTextEditingController();
     final phoneCtrl = useTextEditingController();
     final selectedDays = useState<int?>(null);
-    final selectedKeys =
-        useState<Set<String>>(allEntitlementKeys.toSet());
+    final selectedKeys = useState<Set<String>>(
+      allEntitlementKeys.where((k) => k != kdsEntitlementKey).toSet(),
+    );
+    final maxKdsScreensCtrl = useTextEditingController(text: '1');
     final replacesLicenseId = useState<String?>(null);
     final replacesReloadTick = useState<int>(0);
+    final kdsEnabled = selectedKeys.value.contains(kdsEntitlementKey);
 
     return Scaffold(
       appBar: AppBar(
@@ -119,6 +123,15 @@ class GenerateScreen extends HookWidget {
                   _ReplacesLicenseField(
                     selectedId: replacesLicenseId,
                     reloadTick: replacesReloadTick,
+                    onLicenseSelected: (picked) {
+                      if (picked != null && picked.hasKdsEntitlement) {
+                        final inherited = (picked.maxKdsScreens != null &&
+                                picked.maxKdsScreens! >= 1)
+                            ? picked.maxKdsScreens!
+                            : 1;
+                        maxKdsScreensCtrl.text = '$inherited';
+                      }
+                    },
                   ),
                   const SizedBox(height: 24),
                   const _SectionTitle('مدة الصلاحية'),
@@ -188,6 +201,20 @@ class GenerateScreen extends HookWidget {
                     selectedKeys: selectedKeys.value,
                     onChanged: (keys) => selectedKeys.value = keys,
                   ),
+                  if (kdsEnabled) ...[
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: maxKdsScreensCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'الحد الأقصى لشاشات المطبخ',
+                        helperText: 'عدد صحيح 1 على الأقل عند تفعيل KDS',
+                        helperStyle: TextStyle(fontSize: 10),
+                        prefixIcon: Icon(Icons.kitchen_outlined),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 32),
                   if (state is GenerateLoading)
                     const Center(child: CircularProgressIndicator())
@@ -239,6 +266,27 @@ class GenerateScreen extends HookWidget {
                             return;
                           }
 
+                          final int resolvedMaxKds;
+                          if (!kdsEnabled) {
+                            resolvedMaxKds = 0;
+                          } else {
+                            final parsed =
+                                int.tryParse(maxKdsScreensCtrl.text.trim());
+                            if (parsed == null || parsed < 1) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'الحد الأقصى لشاشات المطبخ يجب أن يكون '
+                                    'عدداً صحيحاً 1 على الأقل عند تفعيل KDS',
+                                  ),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                              return;
+                            }
+                            resolvedMaxKds = parsed;
+                          }
+
                           context.read<GenerateCubit>().generate(
                                 customerName: name,
                                 customerEmail:
@@ -246,6 +294,7 @@ class GenerateScreen extends HookWidget {
                                 customerPhone: normalizePhone(phone),
                                 expiresDays: selectedDays.value,
                                 grantedKeys: selectedKeys.value.toList(),
+                                maxKdsScreens: resolvedMaxKds,
                                 replacesLicenseId: replacesLicenseId.value,
                               );
                         },
@@ -294,10 +343,12 @@ class _SectionTitle extends StatelessWidget {
 class _ReplacesLicenseField extends HookWidget {
   final ValueNotifier<String?> selectedId;
   final ValueNotifier<int> reloadTick;
+  final ValueChanged<LicenseModel?>? onLicenseSelected;
 
   const _ReplacesLicenseField({
     required this.selectedId,
     required this.reloadTick,
+    this.onLicenseSelected,
   });
 
   @override
@@ -366,7 +417,13 @@ class _ReplacesLicenseField extends HookWidget {
               ),
             ),
         ],
-        onChanged: (value) => selectedId.value = value,
+        onChanged: (value) {
+          selectedId.value = value;
+          final picked = value == null
+              ? null
+              : candidates.where((l) => l.id == value).firstOrNull;
+          onLicenseSelected?.call(picked);
+        },
       );
     }
     return field;

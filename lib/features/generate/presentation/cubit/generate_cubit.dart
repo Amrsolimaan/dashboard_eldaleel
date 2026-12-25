@@ -15,6 +15,7 @@ class GenerateCubit extends Cubit<GenerateState> {
     String? customerPhone,
     int? expiresDays,
     List<String>? grantedKeys,
+    int? maxKdsScreens,
     String? replacesLicenseId,
   }) async {
     emit(const GenerateLoading());
@@ -29,6 +30,7 @@ class GenerateCubit extends Cubit<GenerateState> {
       customerPhone: customerPhone,
       expiresDays: expiresDays,
       grantedKeys: expectedKeys,
+      maxKdsScreens: maxKdsScreens,
       replacesLicenseId: replacesLicenseId,
     );
 
@@ -166,6 +168,8 @@ class GenerateCubit extends Cubit<GenerateState> {
       case 'INVALID_GRANTED_KEYS':
       case 'INVALID_PERMISSIONS':
         return 'صيغة الصلاحيات المرسلة غير صالحة — لم يُنشأ المفتاح';
+      case 'INVALID_MAX_KDS_SCREENS':
+        return 'عدد شاشات المطبخ غير صالح (يجب أن يكون 1 على الأقل عند تفعيل KDS)';
       default:
         return 'حدث خطأ — حاول مرة أخرى';
     }

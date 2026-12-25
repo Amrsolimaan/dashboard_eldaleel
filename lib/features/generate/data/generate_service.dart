@@ -59,6 +59,7 @@ class GenerateKeyResult {
   /// fail-closed validation rejects corrupt non-Map payloads.
   final Object? rawPermissions;
   final int? permissionsVersion;
+  final int? maxKdsScreens;
   final String? error;
 
   /// Full decoded error body when the server rejected `generate_key` (e.g.
@@ -77,6 +78,7 @@ class GenerateKeyResult {
     this.permissions,
     this.rawPermissions,
     this.permissionsVersion,
+    this.maxKdsScreens,
     this.error,
     this.errorBody,
     this.warnings = const [],
@@ -89,6 +91,7 @@ class GenerateKeyResult {
     Map<String, dynamic>? permissions,
     Object? rawPermissions,
     int? permissionsVersion,
+    int? maxKdsScreens,
     List<String> warnings = const [],
   }) {
     return GenerateKeyResult._(
@@ -99,6 +102,7 @@ class GenerateKeyResult {
       permissions: permissions,
       rawPermissions: rawPermissions ?? permissions,
       permissionsVersion: permissionsVersion,
+      maxKdsScreens: maxKdsScreens,
       warnings: warnings,
     );
   }
@@ -126,6 +130,7 @@ class GenerateService {
     String? customerPhone,
     int? expiresDays,
     List<String>? grantedKeys,
+    int? maxKdsScreens,
     String? replacesLicenseId,
   }) async {
     final payload = {
@@ -133,6 +138,7 @@ class GenerateService {
       'customer_email': customerEmail,
       'customer_phone': customerPhone,
       'expires_days': expiresDays,
+      if (maxKdsScreens != null) 'max_kds_screens': maxKdsScreens,
       if (grantedKeys != null)
         'permissions': {
           'schema_version': entitlementSchemaVersion,
@@ -171,6 +177,7 @@ class GenerateService {
         permissions: permissionsMap,
         rawPermissions: rawPermissions,
         permissionsVersion: permissionsVersion,
+        maxKdsScreens: (data['max_kds_screens'] as num?)?.toInt(),
         warnings: (data['warnings'] as List?)?.whereType<String>().toList() ??
             const [],
       );

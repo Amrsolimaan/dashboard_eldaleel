@@ -105,7 +105,7 @@ class EntitlementPicker extends StatelessWidget {
           enabled: enabled,
         ),
         _GroupSection(
-          title: 'مزايا إضافية — مفعّلة افتراضيًا',
+          title: 'مزايا إضافية',
           keys: featureEntitlementKeys,
           selectedKeys: selectedKeys,
           onToggle: _toggle,

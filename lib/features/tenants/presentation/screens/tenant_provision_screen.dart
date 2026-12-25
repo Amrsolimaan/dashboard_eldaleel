@@ -31,7 +31,10 @@ class TenantProvisionScreen extends HookWidget {
     final cooldownDaysCtrl = useTextEditingController(text: '7');
     final replacementsPerMonthCtrl = useTextEditingController(text: '1');
     final selectedDays = useState<int?>(null);
-    final selectedKeys = useState<Set<String>>(allEntitlementKeys.toSet());
+    final selectedKeys = useState<Set<String>>(
+      allEntitlementKeys.where((k) => k != kdsEntitlementKey).toSet(),
+    );
+    final kdsEnabled = selectedKeys.value.contains(kdsEntitlementKey);
 
     return Scaffold(
       appBar: AppBar(
@@ -142,21 +145,20 @@ class TenantProvisionScreen extends HookWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  // plan_kds_license_limit.md (0168): kitchen screens the
-                  // tenant may pair. Full width so it never squeezes on a
-                  // narrow window; 0 is a valid value (KDS off).
-                  TextField(
-                    controller: maxKdsScreensCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: 'عدد شاشات المطبخ',
-                      helperText: '0 = بدون شاشات مطبخ',
-                      helperStyle: TextStyle(fontSize: 10),
-                      prefixIcon: Icon(Icons.kitchen_outlined),
+                  if (kdsEnabled) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: maxKdsScreensCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'عدد شاشات المطبخ',
+                        helperText: 'عدد صحيح 1 على الأقل عند تفعيل KDS',
+                        helperStyle: TextStyle(fontSize: 10),
+                        prefixIcon: Icon(Icons.kitchen_outlined),
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -270,20 +272,26 @@ class TenantProvisionScreen extends HookWidget {
                             );
                             return;
                           }
-                          final maxKdsScreens = int.tryParse(
-                            maxKdsScreensCtrl.text.trim(),
-                          );
-                          if (maxKdsScreens == null || maxKdsScreens < 0) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'عدد شاشات المطبخ يجب أن يكون عدداً صحيحاً '
-                                  'صفراً أو أكثر',
-                                ),
-                                backgroundColor: Colors.red,
-                              ),
+                          final int maxKdsScreens;
+                          if (!kdsEnabled) {
+                            maxKdsScreens = 0;
+                          } else {
+                            final parsed = int.tryParse(
+                              maxKdsScreensCtrl.text.trim(),
                             );
-                            return;
+                            if (parsed == null || parsed < 1) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'عدد شاشات المطبخ يجب أن يكون عدداً صحيحاً '
+                                    '1 على الأقل عند تفعيل KDS',
+                                  ),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                              return;
+                            }
+                            maxKdsScreens = parsed;
                           }
                           final cooldownDays =
                               int.tryParse(cooldownDaysCtrl.text) ?? 7;

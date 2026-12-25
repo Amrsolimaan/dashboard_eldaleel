@@ -32,6 +32,10 @@ class LicenseModel {
   /// `licenses.linkReplacement` (server migration 0067).
   final String? replacesLicenseId;
 
+  /// Phase 2 (SEC-OFF-03): per-license KDS screen limit for OFFLINE_LEGACY
+  /// LAN mode (migration 0214). `null` on answers predating 0214.
+  final int? maxKdsScreens;
+
   const LicenseModel({
     required this.id,
     required this.keyHash,
@@ -53,6 +57,7 @@ class LicenseModel {
     this.revocationMessage,
     this.supportContact,
     this.replacesLicenseId,
+    this.maxKdsScreens,
   }) : rawPermissionsBlock = rawPermissionsBlock ?? permissions;
 
   factory LicenseModel.fromJson(Map<String, dynamic> json) {
@@ -87,6 +92,7 @@ class LicenseModel {
       revocationMessage: json['revocation_message'] as String?,
       supportContact: json['support_contact'] as String?,
       replacesLicenseId: json['replaces_license_id'] as String?,
+      maxKdsScreens: (json['max_kds_screens'] as num?)?.toInt(),
     );
   }
 
@@ -159,4 +165,12 @@ class LicenseModel {
   /// True when this row carries an explicit valid entitlement block.
   bool get hasExplicitPermissions =>
       !isLegacyPermissions && !isMalformedPermissions;
+
+  /// True when this license grants the Kitchen Display System (`kds`).
+  bool get hasKdsEntitlement => grantedKeys.contains(kdsEntitlementKey);
+
+  /// Effective KDS screen limit (`0` when `kds` is disabled, else stored value
+  /// or default `1`).
+  int get effectiveMaxKdsScreens =>
+      hasKdsEntitlement ? (maxKdsScreens ?? 1) : 0;
 }

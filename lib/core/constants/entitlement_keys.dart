@@ -431,8 +431,9 @@ const List<String> featureEntitlementKeys = [
 
 /// Description for the Kitchen Display entitlement tooltip.
 const String entitlementKeyDescriptionKds =
-    'شاشات المطبخ (KDS) — مفتوحة افتراضيًا لكل الباقات؛ أزل التحديد لإيقافها '
-    'عن هذا العميل. تظهر فقط للمطاعم والنشاط العام.';
+    'شاشات المطبخ (KDS) — ميزة إضافية غير مفعّلة افتراضيًا للرخص الجديدة؛ '
+    'عند تفعيلها يُحدَّد الحد الأقصى لعدد شاشات المطبخ (افتراضيًا 1)، وعند '
+    'تعطيلها تُحفظ القيمة 0. تظهر فقط للمطاعم والنشاط العام.';
 
 /// Description for the Employee Attendance entitlement tooltip (Arabic).
 const String entitlementKeyDescriptionAttendance =
