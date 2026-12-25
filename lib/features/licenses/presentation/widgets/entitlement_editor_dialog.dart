@@ -88,6 +88,8 @@ class EntitlementEditorDialog extends StatefulWidget {
 class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
   late final StoredEntitlementClassification _classification;
   late Set<String> _selected;
+  late final List<String> _initialSortedKeys;
+  late final int _initialEffectiveMaxKds;
   late final TextEditingController _maxKdsCtrl;
 
   bool get _isTenant => widget.kind == EntitlementEditorKind.tenant;
@@ -106,10 +108,34 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
   int get _resolvedMaxKds =>
       _selected.contains(kdsEntitlementKey) ? (_parsedMaxKds ?? 1) : 0;
 
+  bool get _isLegacySchemaUpgrade =>
+      _classification.kind ==
+          StoredEntitlementBlockKind.eligibleLegacyMissingBlock ||
+      _classification.kind ==
+          StoredEntitlementBlockKind.validLegacySchemaBlock;
+
+  bool get _keysChanged {
+    final nextSorted = dedupeAndSortEntitlementKeys(_selected.toList());
+    if (_initialSortedKeys.length != nextSorted.length) return true;
+    for (var i = 0; i < _initialSortedKeys.length; i++) {
+      if (_initialSortedKeys[i] != nextSorted[i]) return true;
+    }
+    return false;
+  }
+
+  bool get _kdsLimitChanged =>
+      !_isTenant && _resolvedMaxKds != _initialEffectiveMaxKds;
+
   bool get _canSave {
     if (_classification.isMalformed) return false;
     if (findInvalidEntitlementKeys(_selected).isNotEmpty) return false;
     if (!_kdsLimitValid) return false;
+    if (widget.returnLegacyResult &&
+        !_isLegacySchemaUpgrade &&
+        !_keysChanged &&
+        !_kdsLimitChanged) {
+      return false;
+    }
     return true;
   }
 
@@ -144,6 +170,9 @@ class _EntitlementEditorDialogState extends State<EntitlementEditorDialog> {
       case StoredEntitlementBlockKind.validCurrentSchemaBlock:
         _selected = _classification.effectiveKeys.toSet();
     }
+    _initialSortedKeys = dedupeAndSortEntitlementKeys(_selected.toList());
+    _initialEffectiveMaxKds =
+        _selected.contains(kdsEntitlementKey) ? seedMax : 0;
   }
 
   @override

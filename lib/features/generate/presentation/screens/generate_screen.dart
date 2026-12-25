@@ -124,12 +124,28 @@ class GenerateScreen extends HookWidget {
                     selectedId: replacesLicenseId,
                     reloadTick: replacesReloadTick,
                     onLicenseSelected: (picked) {
-                      if (picked != null && picked.hasKdsEntitlement) {
+                      if (picked == null) {
+                        selectedKeys.value = allEntitlementKeys
+                            .where((k) => k != kdsEntitlementKey)
+                            .toSet();
+                        maxKdsScreensCtrl.text = '1';
+                        return;
+                      }
+                      if (picked.hasKdsEntitlement) {
+                        selectedKeys.value = {
+                          ...selectedKeys.value,
+                          kdsEntitlementKey,
+                        };
                         final inherited = (picked.maxKdsScreens != null &&
                                 picked.maxKdsScreens! >= 1)
                             ? picked.maxKdsScreens!
                             : 1;
                         maxKdsScreensCtrl.text = '$inherited';
+                      } else {
+                        selectedKeys.value = selectedKeys.value
+                            .where((k) => k != kdsEntitlementKey)
+                            .toSet();
+                        maxKdsScreensCtrl.text = '1';
                       }
                     },
                   ),

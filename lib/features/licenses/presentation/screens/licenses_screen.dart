@@ -1915,6 +1915,18 @@ Future<void> _openEntitlementEditor(
           .any((i) => initialSorted[i] != nextSorted[i]);
   final initialEffectiveMax = license.effectiveMaxKdsScreens;
   final kdsLimitChanged = result.maxKdsScreens != initialEffectiveMax;
+  final isLegacySchemaUpgrade =
+      license.permissionsClassification.kind ==
+          StoredEntitlementBlockKind.eligibleLegacyMissingBlock ||
+      license.permissionsClassification.kind ==
+          StoredEntitlementBlockKind.validLegacySchemaBlock;
+
+  // P2-01: no-op save guard — never bump permissions_version on the server
+  // when neither keys nor max_kds_screens changed (except explicit legacy
+  // schema-4 pinning upgrades).
+  if (!keysChanged && !kdsLimitChanged && !isLegacySchemaUpgrade) {
+    return;
+  }
 
   final cubit = context.read<LicensesCubit>();
   try {
