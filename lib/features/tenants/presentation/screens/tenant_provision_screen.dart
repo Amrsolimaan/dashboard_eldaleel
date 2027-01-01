@@ -5,10 +5,13 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:share_plus/share_plus.dart' show Share;
 
 import '../../../../core/constants/entitlement_keys.dart';
+import '../../../../core/services/admin_gateway_service.dart';
 import '../../../licenses/presentation/widgets/entitlement_picker.dart';
 import '../cubit/tenant_provision_cubit.dart';
 import '../cubit/tenant_provision_state.dart';
 import '../../data/tenant_provision_service.dart';
+import '../../data/tenant_timezone_service.dart';
+import '../widgets/timezone_picker_field.dart';
 
 /// plan_online_migration.md P8 — the Dashboard's SECOND, structurally
 /// separate issuance path (C-6/C-11). Its own top-level home tab (see
@@ -35,6 +38,52 @@ class TenantProvisionScreen extends HookWidget {
       allEntitlementKeys.where((k) => k != kdsEntitlementKey).toSet(),
     );
     final kdsEnabled = selectedKeys.value.contains(kdsEntitlementKey);
+
+    // GULF-02 Phase 1 (0241): tenant timezone picker state.
+    final selectedTimezone = useState<String>(kDefaultTenantTimezone);
+    final timezoneOptions = useState<List<TimezoneOption>>(const []);
+    final isLoadingTimezones = useState<bool>(true);
+    final timezoneLoadError = useState<String?>(null);
+    final timezoneActivationEnabled = useState<bool>(false);
+
+    Future<void> loadTimezones() async {
+      isLoadingTimezones.value = true;
+      timezoneLoadError.value = null;
+      try {
+        final catalog = await TenantTimezoneService.instance.listTimezones();
+        if (!context.mounted) return;
+        timezoneOptions.value = catalog.options;
+        timezoneActivationEnabled.value = catalog.activationEnabled;
+      } on AdminGatewayForbiddenException {
+        if (!context.mounted) return;
+        timezoneLoadError.value =
+            'حسابك غير مُفعَّل كمسؤول منصة (is_platform_admin).';
+      } on AdminGatewayUnauthorizedException {
+        if (!context.mounted) return;
+        timezoneLoadError.value = 'انتهت الجلسة، جارٍ تسجيل الخروج...';
+      } on AdminGatewayException catch (e) {
+        if (!context.mounted) return;
+        timezoneLoadError.value = formatTimezoneGatewayErrorAr(
+          e.message,
+          e.body,
+        );
+      } catch (e) {
+        if (!context.mounted) return;
+        timezoneLoadError.value = 'تعذر تحميل قائمة المناطق الزمنية ($e)';
+      } finally {
+        if (context.mounted) {
+          isLoadingTimezones.value = false;
+        }
+      }
+    }
+
+    useEffect(() {
+      loadTimezones();
+      return null;
+    }, const []);
+
+    final blockedNonCairo = !timezoneActivationEnabled.value &&
+        selectedTimezone.value != kDefaultTenantTimezone;
 
     return Scaffold(
       appBar: AppBar(
@@ -111,6 +160,17 @@ class TenantProvisionScreen extends HookWidget {
                       hintText: 'مثال: basic / pro',
                       prefixIcon: Icon(Icons.workspace_premium_outlined),
                     ),
+                  ),
+                  const SizedBox(height: 24),
+                  const _SectionTitle('المنطقة الزمنية'),
+                  TimezonePickerField(
+                    selectedTimezone: selectedTimezone.value,
+                    options: timezoneOptions.value,
+                    isLoading: isLoadingTimezones.value,
+                    activationEnabled: timezoneActivationEnabled.value,
+                    loadError: timezoneLoadError.value,
+                    onRetryLoad: loadTimezones,
+                    onSelected: (tz) => selectedTimezone.value = tz,
                   ),
                   const SizedBox(height: 24),
                   const _SectionTitle('الحدود'),
@@ -246,7 +306,9 @@ class TenantProvisionScreen extends HookWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        onPressed: () {
+                        onPressed: blockedNonCairo
+                            ? null
+                            : () {
                           final name = nameCtrl.text.trim();
                           if (name.isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -351,6 +413,7 @@ class TenantProvisionScreen extends HookWidget {
                                           expiresAt: expiresAt,
                                           grantedKeys:
                                               selectedKeys.value.toList(),
+                                          timezone: selectedTimezone.value,
                                         );
                                   },
                                   child: const Text('تأكيد الإصدار'),
@@ -528,6 +591,10 @@ class _TenantResultCard extends StatelessWidget {
               '${result.maxKdsScreens != null ? '${result.maxKdsScreens} شاشة مطبخ، ' : ''}'
               'تهدئة ${result.deviceCooldownDays} يوم، '
               '${result.deviceReplacementsPerMonth} استبدال/شهر',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            Text(
+              'المنطقة الزمنية: ${formatTimezoneFriendlyLabel(result.timezone)} (${result.timezone})',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
             if (result.expiresAt != null)

@@ -11,10 +11,12 @@ import '../../../../core/widgets/revocation_settings_dialog.dart';
 import '../../../licenses/presentation/widgets/entitlement_editor_dialog.dart';
 import '../../data/tenant_entitlements_service.dart';
 import '../../data/tenant_revocation_service.dart';
+import '../../data/tenant_timezone_service.dart';
 import '../widgets/tenant_limits_dialog.dart';
 import '../widgets/tenant_limits_summary.dart';
 import '../widgets/tenant_menu_section.dart';
 import '../widgets/tenant_suspension_section.dart';
+import '../widgets/tenant_timezone_dialog.dart';
 
 /// plan_online_migration.md P7 — the minimum viable UI to actually USE and
 /// manually verify `admin-gateway`'s new `tenants.get`/`entitlements.update`
@@ -334,6 +336,52 @@ class TenantEntitlementsScreen extends HookWidget {
       }
     }
 
+    Future<void> editTimezone() async {
+      final current = tenant.value;
+      if (current == null) return;
+
+      final saved = await showTenantTimezoneDialog(
+        context,
+        tenantId: current.id,
+        currentTimezone: current.timezone,
+        currentVersion: current.timezoneVersion,
+        activationEnabled: current.timezoneActivationEnabled,
+      );
+      if (saved != true || !context.mounted) return;
+
+      isLoading.value = true;
+      errorMsg.value = null;
+      try {
+        final refreshed = await TenantEntitlementsService.instance.fetchTenant(
+          current.id,
+        );
+        tenant.value = refreshed;
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تم تحديث المنطقة الزمنية للمستأجر بنجاح'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } on AdminGatewayUnauthorizedException {
+        // Session already force-signed-out by AdminGatewayService.
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'تم حفظ المنطقة الزمنية، لكن تعذر تحديث الشاشة. أعد فتح المستأجر.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+      } finally {
+        isLoading.value = false;
+      }
+    }
+
     final t = tenant.value;
 
     return Scaffold(
@@ -475,6 +523,40 @@ class TenantEntitlementsScreen extends HookWidget {
                             maxBranches: t.maxBranches,
                             maxKdsScreens: t.maxKdsScreens,
                             kdsScreensUsed: t.kdsScreensUsed,
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            key: const Key('tenant_timezone_summary_chip'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.teal.shade200),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.public_rounded,
+                                  size: 16,
+                                  color: Colors.teal.shade800,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'المنطقة الزمنية: ${formatTimezoneFriendlyLabel(t.timezone)} (${t.timezone}) • إصدار ${t.timezoneVersion}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.teal.shade900,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           if (t.revocationMode != null &&
                               t.revocationMode != 'SHOW_ACTIVATION')
@@ -688,6 +770,16 @@ class TenantEntitlementsScreen extends HookWidget {
                                 ),
                                 icon: const Icon(Icons.tune_rounded),
                                 label: const Text('تعديل الحدود'),
+                              ),
+                              OutlinedButton.icon(
+                                key: const Key('edit_timezone_button'),
+                                onPressed:
+                                    isLoading.value ? null : editTimezone,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.teal.shade800,
+                                ),
+                                icon: const Icon(Icons.public_rounded),
+                                label: const Text('المنطقة الزمنية'),
                               ),
                               OutlinedButton.icon(
                                 onPressed: isLoading.value

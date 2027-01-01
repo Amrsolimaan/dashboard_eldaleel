@@ -15,6 +15,8 @@ class TenantSummaryModel {
   final int entitlementsVersion;
   final int maxDevices;
   final String? ownerUserId;
+  final String timezone;
+  final int timezoneVersion;
 
   const TenantSummaryModel({
     required this.id,
@@ -26,6 +28,8 @@ class TenantSummaryModel {
     this.entitlementsVersion = 0,
     this.maxDevices = 1,
     this.ownerUserId,
+    this.timezone = 'Africa/Cairo',
+    this.timezoneVersion = 1,
   });
 
   factory TenantSummaryModel.fromJson(Map<String, dynamic> json) {
@@ -41,6 +45,10 @@ class TenantSummaryModel {
       entitlementsVersion: (json['entitlements_version'] as num?)?.toInt() ?? 0,
       maxDevices: (json['max_devices'] as num?)?.toInt() ?? 1,
       ownerUserId: json['owner_user_id'] as String?,
+      timezone: (json['timezone'] as String?)?.trim().isNotEmpty == true
+          ? (json['timezone'] as String).trim()
+          : 'Africa/Cairo',
+      timezoneVersion: (json['timezone_version'] as num?)?.toInt() ?? 1,
     );
   }
 

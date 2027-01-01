@@ -313,6 +313,10 @@ class _TenantCard extends StatelessWidget {
                           style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                         ),
                         Text(
+                          'التوقيت: ${tenant.timezone}',
+                          style: TextStyle(fontSize: 11, color: Colors.teal.shade800),
+                        ),
+                        Text(
                           tenant.expiresAt != null
                               ? 'ينتهي: ${_formatDate(tenant.expiresAt!)}'
                               : 'مدى الحياة ♾️',

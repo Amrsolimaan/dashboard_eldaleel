@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/entitlement_keys.dart';
 import '../../../../core/services/admin_gateway_service.dart';
 import '../../data/tenant_provision_service.dart';
+import '../../data/tenant_timezone_service.dart';
 import 'tenant_provision_state.dart';
 
 class TenantProvisionCubit extends Cubit<TenantProvisionState> {
@@ -18,6 +19,7 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
     required int deviceReplacementsPerMonth,
     DateTime? expiresAt,
     required List<String> grantedKeys,
+    String timezone = kDefaultTenantTimezone,
   }) async {
     emit(const TenantProvisionLoading());
     try {
@@ -31,6 +33,7 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
         deviceReplacementsPerMonth: deviceReplacementsPerMonth,
         expiresAt: expiresAt,
         grantedKeys: grantedKeys,
+        timezone: timezone,
       );
       emit(TenantProvisionSuccess(result));
     } on AdminGatewayForbiddenException {
@@ -67,6 +70,9 @@ class TenantProvisionCubit extends Cubit<TenantProvisionState> {
       case 'INVALID_GRANTED_KEYS':
       case 'INVALID_PERMISSIONS':
         return 'صيغة الصلاحيات المرسلة غير صالحة — لم يُنشأ المستأجر';
+      case 'INVALID_TIMEZONE':
+      case 'TIMEZONE_ACTIVATION_DISABLED':
+        return formatTimezoneGatewayErrorAr(error, body);
       case 'CONNECTION_ERROR':
         return 'تعذر الاتصال — تحقق من الإنترنت';
       default:

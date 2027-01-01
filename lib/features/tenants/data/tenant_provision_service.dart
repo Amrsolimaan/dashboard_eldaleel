@@ -18,6 +18,8 @@ class TenantProvisionResult {
   final int deviceReplacementsPerMonth;
   final DateTime? expiresAt;
   final int entitlementsVersion;
+  final String timezone;
+  final int timezoneVersion;
 
   const TenantProvisionResult({
     required this.tenantId,
@@ -30,6 +32,8 @@ class TenantProvisionResult {
     required this.deviceReplacementsPerMonth,
     this.expiresAt,
     required this.entitlementsVersion,
+    this.timezone = 'Africa/Cairo',
+    this.timezoneVersion = 1,
   });
 
   factory TenantProvisionResult.fromJson(Map<String, dynamic> json) {
@@ -47,6 +51,10 @@ class TenantProvisionResult {
           ? DateTime.parse(json['expires_at'] as String)
           : null,
       entitlementsVersion: (json['entitlements_version'] as num).toInt(),
+      timezone: (json['timezone'] as String?)?.trim().isNotEmpty == true
+          ? (json['timezone'] as String).trim()
+          : 'Africa/Cairo',
+      timezoneVersion: (json['timezone_version'] as num?)?.toInt() ?? 1,
     );
   }
 }
@@ -76,6 +84,7 @@ class TenantProvisionService {
     required int deviceReplacementsPerMonth,
     DateTime? expiresAt,
     required List<String> grantedKeys,
+    String timezone = 'Africa/Cairo',
   }) async {
     final response = await AdminGatewayService.instance.callFunction(
       ApiConstants.tenantProvisionUrl,
@@ -94,6 +103,8 @@ class TenantProvisionService {
         // plan_kds.md DA-6: the catalog these keys were picked from; the
         // server stores it as the block's `schema_version`.
         'schema_version': entitlementSchemaVersion,
+        // GULF-02 Phase 1 (0241): authoritative IANA timezone (default Cairo).
+        'timezone': timezone,
       },
     );
     return TenantProvisionResult.fromJson(response);

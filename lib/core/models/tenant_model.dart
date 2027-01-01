@@ -31,6 +31,13 @@ class TenantModel {
   final int? maxKdsScreens;
   final int? kdsScreensUsed;
 
+  /// GULF-02 Phase 1 (0241): authoritative tenant-level IANA timezone and
+  /// optimistic-concurrency version. Defaults preserve backward compatibility
+  /// with older gateway responses.
+  final String timezone;
+  final int timezoneVersion;
+  final bool timezoneActivationEnabled;
+
   const TenantModel({
     required this.id,
     required this.name,
@@ -46,6 +53,9 @@ class TenantModel {
     this.maxBranches = 1,
     this.maxKdsScreens,
     this.kdsScreensUsed,
+    this.timezone = 'Africa/Cairo',
+    this.timezoneVersion = 1,
+    this.timezoneActivationEnabled = false,
   }) : rawEntitlementsBlock = rawEntitlementsBlock ?? entitlements;
 
   factory TenantModel.fromJson(Map<String, dynamic> json) {
@@ -69,6 +79,12 @@ class TenantModel {
       maxBranches: (json['max_branches'] as num?)?.toInt() ?? 1,
       maxKdsScreens: (json['max_kds_screens'] as num?)?.toInt(),
       kdsScreensUsed: (json['kds_screens_used'] as num?)?.toInt(),
+      timezone: (json['timezone'] as String?)?.trim().isNotEmpty == true
+          ? (json['timezone'] as String).trim()
+          : 'Africa/Cairo',
+      timezoneVersion: (json['timezone_version'] as num?)?.toInt() ?? 1,
+      timezoneActivationEnabled:
+          json['timezone_activation_enabled'] as bool? ?? false,
     );
   }
 
